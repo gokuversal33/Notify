@@ -13,6 +13,7 @@
             <option value="$PROJECT_DIR$/app" />
           </set>
         </option>
+        <option name="myGradleHome" value="C:\Program Files\Tools\Gradle\gradle-8.14.7" />
       </GradleProjectSettings>
     </option>
   </component>

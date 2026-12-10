@@ -16,4 +16,9 @@ sealed class Screens (val route: String){
     data object ScreenCreateGroupRoute : Screens(route = "CreateGroupScreen")
     data object ScreenJoinGroupRoute : Screens(route = "JoinGroupScreen")
     data object ScreenGroupInfoRoute : Screens(route = "GroupInfoScreen")
+    data object ScreenSettingsRoute : Screens(route = "SettingsScreen")
+    data object ScreenGuideRoute : Screens(route = "GuideScreen")
+    data object ScreenFaqsRoute : Screens(route = "FAQsScreen")
+    data object ScreenMoreInfoRoute : Screens(route = "MoreInfoScreen")
+    data object ScreenSyncCalendarRoute : Screens(route = "SyncCalendarScreen")
 }

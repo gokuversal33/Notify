@@ -1,9 +1,10 @@
 package com.example.notify.screens.dashboard
 
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,9 +23,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -32,7 +37,11 @@ import androidx.navigation.NavController
 import com.example.notify.R
 import com.example.notify.composables.AlarmCard
 import com.example.notify.composables.DashHead
+import com.example.notify.composables.FilterChipRow
+import com.example.notify.composables.FloatingActionSphere
 import com.example.notify.composables.NavigationBar
+import com.example.notify.data.AlarmStatus
+import com.example.notify.data.mockStatusFor
 import com.example.notify.navigation.Screens
 import com.example.notify.viewModels.DashboardViewModel
 
@@ -41,6 +50,8 @@ fun Dashboard(navController: NavController,
               viewModel : DashboardViewModel = hiltViewModel(),
 ) {
     val alarms by viewModel.alarms.observeAsState(initial = emptyList())
+    var filter by remember { mutableStateOf<AlarmStatus?>(null) }
+    val visibleAlarms = alarms.filter { filter == null || mockStatusFor(it) == filter }
 
     LaunchedEffect(Unit) {
         viewModel.fetchAlarms()
@@ -53,55 +64,36 @@ fun Dashboard(navController: NavController,
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            Row(modifier = Modifier
-                .weight(1f))
-            {
+            Row(modifier = Modifier.weight(1f)) {
                 DashHead(
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically),
-                    value = "Notify"
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    value = "Notify"   // use "Groups" in GroupScreen.kt
                 )
-                Spacer(
-                    modifier = Modifier.weight(4f)
-                )
-                IconButton(
-                    onClick = {
-                        navController.navigate(Screens.ScreenProfileRoute.route)
-                    },
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .border(
-                            1.dp,
-                            colorResource(id = R.color.purpleMain),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .align(Alignment.CenterVertically),
-
-                    ) {
-                    Icon(
-                        Icons.Default.AccountCircle,
-                        contentDescription = "",
-                        tint = colorResource(id = R.color.white),
-                        modifier = Modifier
-                            .fillMaxHeight()
-                    )
-                }
             }
 
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .weight(12f)
                     .fillMaxWidth()
-                    .background(colorResource(id = R.color.white))
+                    .background(Color(0xFFF8F9FC))
             ) {
-                items(alarms) { alarm ->
-                    AlarmCard(alarms = alarm, navController = navController)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    FilterChipRow(selected = filter, onSelect = { filter = it })
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 96.dp)
+                    ) {
+                        items(visibleAlarms) { alarm ->
+                            AlarmCard(alarms = alarm, navController = navController)
+                        }
+                    }
                 }
+                FloatingActionSphere(navController = navController)
             }
-            NavigationBar(navController = navController, modifier = Modifier.weight(1f))
+
+            NavigationBar(navController = navController)
         }
     }
 }
