@@ -17,14 +17,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +56,6 @@ import com.example.notify.domain.GroupMemberRole
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.uiState.LeaveGroupState
 import com.example.notify.viewModels.GroupInfoViewModel
-import com.google.firebase.auth.FirebaseAuth
 
 @Composable
 fun GroupInfoScreen(
@@ -61,9 +65,144 @@ fun GroupInfoScreen(
 ) {
     val groupDetails by viewModel.groupDetails.observeAsState()
     val leaveGroupState by viewModel.leaveGroupState.observeAsState(LeaveGroupState.Idle)
+    val feedback by viewModel.feedbackMessage.observeAsState()
+    val context = LocalContext.current
 
-    LaunchedEffect(Unit) {
+    var showLeaveDialog by remember { mutableStateOf(false) }
+    var showDeleteGroupDialog by remember { mutableStateOf(false) }
+    var showEditGroupDialog by remember { mutableStateOf(false) }
+    var memberToRemove by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(groupId) {
         viewModel.getGroupDetails(groupId)
+    }
+
+    LaunchedEffect(feedback) {
+        val msg = feedback
+        if (!msg.isNullOrBlank()) {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.clearFeedback()
+        }
+    }
+
+    val currentGroup = groupDetails
+
+    if (showLeaveDialog && currentGroup != null) {
+        val isOnlyMember = currentGroup.members.size <= 1
+        val isCreator = currentGroup.roleFor(viewModel.currentUserEmail()) == GroupMemberRole.CREATOR
+        val detailMessage = when {
+            isOnlyMember -> "You are the last member. Leaving will permanently delete this group and all of its reminders."
+            isCreator -> "You are the Creator. Leaving will automatically transfer the Creator role to the earliest-joined member (${currentGroup.members.firstOrNull { !it.equals(viewModel.currentUserEmail(), true) } ?: "next member"})."
+            else -> "Leave ${currentGroup.groupName}? Scheduled local Alerts for this group will be cancelled on your phone."
+        }
+        AlertDialog(
+            onDismissRequest = { showLeaveDialog = false },
+            title = { Text("Leave Group", fontFamily = fontFamily, fontWeight = FontWeight.Bold) },
+            text = { Text(detailMessage) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLeaveDialog = false
+                        viewModel.leaveGroup(groupId, navController)
+                    }
+                ) {
+                    Text("Leave", color = Color(0xFFDC2626))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDeleteGroupDialog && currentGroup != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteGroupDialog = false },
+            title = { Text("Delete Group", fontFamily = fontFamily, fontWeight = FontWeight.Bold) },
+            text = { Text("Delete ${currentGroup.groupName} and all of its reminders for every member?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteGroupDialog = false
+                        viewModel.deleteGroup(groupId, navController)
+                    }
+                ) {
+                    Text("Delete", color = Color(0xFFDC2626))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteGroupDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showEditGroupDialog && currentGroup != null) {
+        var editedName by remember(currentGroup.groupName) { mutableStateOf(currentGroup.groupName) }
+        var editedDesc by remember(currentGroup.description) { mutableStateOf(currentGroup.description) }
+        AlertDialog(
+            onDismissRequest = { showEditGroupDialog = false },
+            title = { Text("Edit Group Info", fontFamily = fontFamily, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        label = { Text("Group Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editedDesc,
+                        onValueChange = { editedDesc = it },
+                        label = { Text("Description") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateGroupInfo(groupId, editedName, editedDesc)
+                        showEditGroupDialog = false
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditGroupDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    memberToRemove?.let { target ->
+        AlertDialog(
+            onDismissRequest = { memberToRemove = null },
+            title = { Text("Remove Member", fontFamily = fontFamily, fontWeight = FontWeight.Bold) },
+            text = { Text("Remove $target from ${currentGroup?.groupName ?: "this group"}?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.removeMember(groupId, target)
+                        memberToRemove = null
+                    }
+                ) {
+                    Text("Remove", color = Color(0xFFDC2626))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberToRemove = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     Surface(
@@ -82,8 +221,7 @@ fun GroupInfoScreen(
                     .fillMaxWidth()
                     .background(Color(0xFFF8F9FC))
             ) {
-                val group = groupDetails
-                if (group == null) {
+                if (currentGroup == null) {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center),
                         color = colorResource(id = R.color.purpleMain)
@@ -96,9 +234,17 @@ fun GroupInfoScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        GroupDetails(group)
+                        GroupDetails(
+                            group = currentGroup,
+                            currentUserEmail = viewModel.currentUserEmail(),
+                            onToggleAdmin = { email, makeAdmin ->
+                                viewModel.toggleAdminRole(groupId, email, makeAdmin)
+                            },
+                            onRequestRemoveMember = { email -> memberToRemove = email },
+                            onEditGroupInfo = { showEditGroupDialog = true },
+                            onRequestDeleteGroup = { showDeleteGroupDialog = true }
+                        )
 
-                        // Leave group (existing behaviour)
                         if (leaveGroupState is LeaveGroupState.Loading) {
                             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = colorResource(id = R.color.purpleMain))
@@ -110,7 +256,7 @@ fun GroupInfoScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Color(0xFFFEE2E2))
                                     .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(14.dp))
-                                    .clickable { viewModel.leaveGroup(groupId, navController = navController) }
+                                    .clickable { showLeaveDialog = true }
                                     .padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -132,18 +278,22 @@ fun GroupInfoScreen(
 }
 
 @Composable
-fun GroupDetails(group: Groups) {
+fun GroupDetails(
+    group: Groups,
+    currentUserEmail: String? = null,
+    onToggleAdmin: (String, Boolean) -> Unit = { _, _ -> },
+    onRequestRemoveMember: (String) -> Unit = {},
+    onEditGroupInfo: () -> Unit = {},
+    onRequestDeleteGroup: () -> Unit = {}
+) {
     val purple = colorResource(id = R.color.purpleMain)
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    val currentUserEmail = remember { FirebaseAuth.getInstance().currentUser?.email }
     val role = group.roleFor(currentUserEmail)
     val canManageGroup = role == GroupMemberRole.CREATOR
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-
-        // Group info, invite code and QR
         DetailCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -168,7 +318,6 @@ fun GroupDetails(group: Groups) {
                 modifier = Modifier.padding(top = 8.dp)
             )
 
-            // Invite code (the group id, which is what joining uses)
             Row(
                 modifier = Modifier
                     .padding(top = 14.dp)
@@ -209,13 +358,12 @@ fun GroupDetails(group: Groups) {
                         .border(1.dp, purple.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
                         .clickable {
                             clipboard.setText(AnnotatedString(group.groupId))
-                            Toast.makeText(context, "Code copied", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Invite Code copied", Toast.LENGTH_SHORT).show()
                         }
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 )
             }
 
-            // QR placeholder (decorative, not a real scannable code)
             Column(
                 modifier = Modifier
                     .padding(top = 14.dp)
@@ -253,7 +401,6 @@ fun GroupDetails(group: Groups) {
             }
         }
 
-        // Members
         DetailCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionLabel("Members", modifier = Modifier.weight(1f))
@@ -273,16 +420,19 @@ fun GroupDetails(group: Groups) {
                     MemberRow(
                         name = member,
                         memberRole = memberRole,
-                        showAdminActions = canManageGroup && memberRole != GroupMemberRole.CREATOR
+                        showAdminActions = canManageGroup && memberRole != GroupMemberRole.CREATOR,
+                        onToggleAdmin = {
+                            onToggleAdmin(member, memberRole != GroupMemberRole.ADMIN)
+                        },
+                        onRemove = { onRequestRemoveMember(member) }
                     )
                 }
             }
         }
 
-        // Creator controls (shown only to group Creator)
         if (canManageGroup) {
             DetailCard {
-                SectionLabel("Admin Privileges")
+                SectionLabel("Creator Privileges")
                 Box(
                     modifier = Modifier
                         .padding(top = 12.dp)
@@ -290,7 +440,7 @@ fun GroupDetails(group: Groups) {
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFFF8F9FC))
                         .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(10.dp))
-                        .clickable { /* TODO: edit group info */ }
+                        .clickable { onEditGroupInfo() }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -309,7 +459,7 @@ fun GroupDetails(group: Groups) {
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFFFEE2E2))
                         .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(10.dp))
-                        .clickable { /* TODO: delete group */ }
+                        .clickable { onRequestDeleteGroup() }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -330,7 +480,9 @@ fun GroupDetails(group: Groups) {
 private fun MemberRow(
     name: String,
     memberRole: GroupMemberRole,
-    showAdminActions: Boolean
+    showAdminActions: Boolean,
+    onToggleAdmin: () -> Unit,
+    onRemove: () -> Unit
 ) {
     val purple = colorResource(id = R.color.purpleMain)
     val initials = name.trim().split(" ", ".", "_")
@@ -386,9 +538,14 @@ private fun MemberRow(
         } else if (memberRole == GroupMemberRole.ADMIN && !showAdminActions) {
             Chip("Admin", purple.copy(alpha = 0.12f), purple)
         } else if (showAdminActions) {
+            val toggleLabel = if (memberRole == GroupMemberRole.ADMIN) "Make Member" else "Make Admin"
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmallAction("Make Admin", Color.White, Color(0xFF1F2937), Color(0xFFE5E7EB)) { /* TODO */ }
-                SmallAction("Remove", Color(0xFFFEE2E2), Color(0xFFEF4444), Color(0xFFFECACA)) { /* TODO */ }
+                SmallAction(toggleLabel, Color.White, Color(0xFF1F2937), Color(0xFFE5E7EB)) {
+                    onToggleAdmin()
+                }
+                SmallAction("Remove", Color(0xFFFEE2E2), Color(0xFFEF4444), Color(0xFFFECACA)) {
+                    onRemove()
+                }
             }
         }
     }
@@ -417,7 +574,6 @@ private fun SmallAction(
     )
 }
 
-/** Draws a QR-looking pattern from the seed. Decorative only. */
 @Composable
 private fun QrPlaceholder(seed: String, color: Color) {
     Canvas(modifier = Modifier.size(104.dp)) {

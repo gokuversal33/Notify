@@ -1,7 +1,5 @@
 package com.example.notify.viewModels
 
-
-
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
@@ -17,20 +15,17 @@ class GroupViewModel @Inject constructor(
     private val groupRepository: GroupRepository
 ) : ViewModel() {
 
-    private val _groupsLiveData = MutableLiveData<List<Groups>>()
+    private val _groupsLiveData = MutableLiveData<List<Groups>>(emptyList())
     val groupsLiveData: LiveData<List<Groups>> get() = _groupsLiveData
 
     init {
-        getGroupsForCurrentUser()
+        observeGroups()
     }
 
-    private fun getGroupsForCurrentUser() {
+    private fun observeGroups() {
         viewModelScope.launch {
-            try {
-                val groups = groupRepository.getGroupsForCurrentUser()
+            groupRepository.observeGroupsForCurrentUser().collect { groups ->
                 _groupsLiveData.value = groups
-            } catch (e: Exception) {
-                // Handle error
             }
         }
     }

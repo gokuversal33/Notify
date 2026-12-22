@@ -21,15 +21,18 @@ class JoinGroupViewModel @Inject constructor(
     private val _joinGroupState = MutableStateFlow<JoinGroupState>(JoinGroupState.Idle)
     val joinGroupState: StateFlow<JoinGroupState> = _joinGroupState
 
+    fun resetState() {
+        _joinGroupState.value = JoinGroupState.Idle
+    }
+
     fun joinGroup(groupId: String) {
         viewModelScope.launch {
             _joinGroupState.value = JoinGroupState.Loading
             try {
                 groupRepository.joinGroup(groupId)
-                _joinGroupState.value = JoinGroupState.Success
-                _joinGroupState.value = JoinGroupState.NavigateToGroupScreen // Set navigation state
+                _joinGroupState.value = JoinGroupState.NavigateToGroupScreen
             } catch (e: Exception) {
-                _joinGroupState.value = JoinGroupState.Error(e.message ?: "An error occurred")
+                _joinGroupState.value = JoinGroupState.Error(e.message ?: "Unable to join group.")
             }
         }
     }
@@ -39,12 +42,8 @@ class JoinGroupViewModel @Inject constructor(
 
     fun getGroupsForCurrentUser() {
         viewModelScope.launch {
-            try {
-                val groups = groupRepository.getGroupsForCurrentUser()
-                _groupsLiveData.value = groups
-            } catch (e: Exception) {
-                // Handle error
-            }
+            runCatching { groupRepository.getGroupsForCurrentUser() }
+                .onSuccess { _groupsLiveData.value = it }
         }
     }
 }

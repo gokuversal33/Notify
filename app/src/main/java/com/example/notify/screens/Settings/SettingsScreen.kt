@@ -20,11 +20,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +53,6 @@ import com.example.notify.composables.openBatteryOptimizationSettings
 import com.example.notify.navigation.Screens
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.viewModels.ProfileViewModel
-import com.google.firebase.auth.FirebaseAuth
 
 @Composable
 fun SettingsScreen(
@@ -61,12 +63,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val purple = colorResource(id = R.color.purpleMain)
 
-    // Current signed-in user
-    val user = remember { FirebaseAuth.getInstance().currentUser }
-    val email = user?.email ?: "Not signed in"
-    val name = user?.displayName?.takeIf { it.isNotBlank() }
-        ?: user?.email?.substringBefore("@")
-        ?: "Guest"
+    val email = remember { viewModel.currentEmail() }
+    var name by remember { mutableStateOf(viewModel.currentName()) }
     val initials = name.trim().split(" ", ".", "_")
         .filter { it.isNotBlank() }
         .take(2)
@@ -75,6 +73,77 @@ fun SettingsScreen(
 
     var localAlertsEnabled by remember { mutableStateOf(true) }
     var soundEnabled by remember { mutableStateOf(true) }
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var editedName by remember { mutableStateOf(name) }
+    var showConfirmLogout by remember { mutableStateOf(false) }
+
+    if (showEditNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditNameDialog = false },
+            title = { Text("Edit Display Name", fontFamily = fontFamily, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateDisplayName(editedName) { ok, msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            if (ok) {
+                                name = editedName.trim()
+                                showEditNameDialog = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditNameDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showConfirmLogout) {
+        AlertDialog(
+            onDismissRequest = { showConfirmLogout = false },
+            title = { Text("Log Out", fontFamily = fontFamily, fontWeight = FontWeight.Bold) },
+            text = { Text("Log out of GroupSync? Scheduled local Alerts for this device session will be cleared.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirmLogout = false
+                        viewModel.logoutUser(
+                            onComplete = {
+                                navController.navigate(Screens.ScreenLoginRoute.route) {
+                                    popUpTo(navController.graph.id) { inclusive = true }
+                                }
+                            },
+                            onError = { errorMessage ->
+                                Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+                ) {
+                    Text("Log Out", color = Color(0xFFDC2626))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmLogout = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Surface(
         color = purple,
@@ -97,7 +166,6 @@ fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // ACCOUNT
                 SettingsCard(title = "ACCOUNT") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -144,13 +212,15 @@ fun SettingsScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(purple.copy(alpha = 0.10f))
                                 .border(1.dp, purple.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-                                .clickable { /* TODO: edit profile */ }
+                                .clickable {
+                                    editedName = name
+                                    showEditNameDialog = true
+                                }
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
                 }
 
-                // ALERT PREFERENCES
                 SettingsCard(title = "ALERT PREFERENCES") {
                     ToggleRow(
                         title = "Scheduled Local Alerts",
@@ -168,7 +238,6 @@ fun SettingsScreen(
                     )
                 }
 
-                // HELP & SUPPORT
                 SettingsCard(title = "HELP & SUPPORT") {
                     LinkRow("Notification Permission Settings") { openAppNotificationSettings(context) }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -179,25 +248,13 @@ fun SettingsScreen(
                     LinkRow("Instructions & FAQs") { navController.navigate(Screens.ScreenFaqsRoute.route) }
                 }
 
-                // LOG OUT
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFFFFE1E1))
                         .border(1.dp, Color(0xFFFCC9C9), RoundedCornerShape(16.dp))
-                        .clickable {
-                            viewModel.logoutUser(
-                                onComplete = {
-                                    navController.navigate(Screens.ScreenLoginRoute.route) {
-                                        popUpTo(navController.graph.id) { inclusive = true }
-                                    }
-                                },
-                                onError = { errorMessage ->
-                                    Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
+                        .clickable { showConfirmLogout = true }
                         .padding(vertical = 18.dp),
                     contentAlignment = Alignment.Center
                 ) {
