@@ -40,6 +40,7 @@ import com.example.notify.composables.DashHead
 import com.example.notify.composables.FilterChipRow
 import com.example.notify.composables.FloatingActionSphere
 import com.example.notify.composables.NavigationBar
+import com.example.notify.composables.NotificationPermissionBanner
 import com.example.notify.domain.TaskStatus
 import com.example.notify.viewModels.DashboardViewModel
 
@@ -76,6 +77,7 @@ fun Dashboard(navController: NavController,
                     .background(Color(0xFFF8F9FC))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
+                    NotificationPermissionBanner()
                     FilterChipRow(selected = filter, onSelect = { filter = it })
                     LazyColumn(
                         modifier = Modifier

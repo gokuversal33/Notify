@@ -45,6 +45,8 @@ import androidx.navigation.NavController
 import com.example.notify.R
 import com.example.notify.composables.DashHead
 import com.example.notify.composables.NavigationBar
+import com.example.notify.composables.openAppNotificationSettings
+import com.example.notify.composables.openBatteryOptimizationSettings
 import com.example.notify.navigation.Screens
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.viewModels.ProfileViewModel
@@ -168,7 +170,11 @@ fun SettingsScreen(
 
                 // HELP & SUPPORT
                 SettingsCard(title = "HELP & SUPPORT") {
-                    LinkRow("System Guidance") { navController.navigate(Screens.ScreenGuideRoute.route) }
+                    LinkRow("Notification Permission Settings") { openAppNotificationSettings(context) }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LinkRow("Battery Optimization Help") { openBatteryOptimizationSettings(context) }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LinkRow("System Guidance Chatbot") { navController.navigate(Screens.ScreenGuideRoute.route) }
                     Spacer(modifier = Modifier.height(10.dp))
                     LinkRow("Instructions & FAQs") { navController.navigate(Screens.ScreenFaqsRoute.route) }
                 }
