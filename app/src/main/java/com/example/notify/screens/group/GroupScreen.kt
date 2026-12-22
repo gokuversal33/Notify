@@ -67,7 +67,7 @@ fun GroupScreen(navController: NavController,
             Row(modifier = Modifier.weight(1f)) {
                 DashHead(
                     modifier = Modifier.align(Alignment.CenterVertically),
-                    value = "Notify"   // use "Groups" in GroupScreen.kt
+                    value = "Groups"
                 )
             }
 
