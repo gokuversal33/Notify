@@ -60,14 +60,9 @@ class GroupRepositoryImpl @Inject constructor(
     private suspend fun findGroupSnapshot(groupId: String): DocumentSnapshot? {
         val cleanId = groupId.trim()
         if (cleanId.isEmpty()) return null
-        val direct = groupsCollection().document(cleanId).get().await()
-        if (direct.exists()) return direct
-
-        val queried = groupsCollection()
-            .whereEqualTo(FirestoreSchema.FIELD_GROUP_ID, cleanId)
-            .get()
-            .await()
-        return queried.documents.firstOrNull()
+        // The Invite Code is the document id. firestore.rules refuses a query by groupId from
+        // non-members, which would show "permission denied" instead of "Group not found".
+        return groupsCollection().document(cleanId).get().await().takeIf { it.exists() }
     }
 
     override suspend fun getGroupDetails(groupId: String): Groups {
