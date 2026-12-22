@@ -41,7 +41,9 @@ service cloud.firestore {
           && newData().members == resource.data.members.removeAll([myEmail()])
           && newData().memberCount == resource.data.memberCount - 1
           && (
-            (!isCreator() && changesOnly(['members', 'memberCount', 'adminEmails']))
+            (!isCreator()
+                && changesOnly(['members', 'memberCount', 'adminEmails'])
+                && newData().adminEmails == resource.data.adminEmails.removeAll([myEmail()]))
             || (isCreator()
                 && newData().creatorEmail == newData().members[0]
                 && newData().members[0] in newData().adminEmails)
@@ -68,8 +70,15 @@ service cloud.firestore {
         function isCreatorOrAdmin() {
           return signedIn() && (myEmail() == group().creatorEmail || myEmail() in group().adminEmails);
         }
+        // An empty assignee list means the task is assigned to all members.
+        function isAssignee() {
+          return resource.data.get('assignees', []).size() == 0
+            || myEmail() in resource.data.assignees;
+        }
         function isMemberStatusSubmission() {
           return isGroupMember()
+            && isAssignee()
+            && resource.data.get('status', 'IN_PROGRESS') != 'COMPLETED'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
             && request.resource.data.status in ['IN_PROGRESS', 'TO_REVIEW'];
         }
@@ -80,7 +89,7 @@ service cloud.firestore {
 
         match /history/{entryId} {
           allow read: if isGroupMember();
-          allow create: if isGroupMember();
+          allow create: if isGroupMember() && request.resource.data.actorEmail == myEmail();
           allow delete: if isCreatorOrAdmin();
         }
       }
