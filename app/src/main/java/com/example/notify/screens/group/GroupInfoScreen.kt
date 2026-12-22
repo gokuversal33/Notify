@@ -53,6 +53,7 @@ import com.example.notify.composables.DetailHeader
 import com.example.notify.composables.SectionLabel
 import com.example.notify.data.Groups
 import com.example.notify.domain.GroupMemberRole
+import com.example.notify.domain.QrInviteCodec
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.uiState.LeaveGroupState
 import com.example.notify.viewModels.GroupInfoViewModel
@@ -381,7 +382,7 @@ fun GroupDetails(
                         .border(1.5.dp, Color(0xFFD8B4FE), RoundedCornerShape(12.dp))
                         .padding(14.dp)
                 ) {
-                    QrPlaceholder(seed = group.groupId, color = purple)
+                    RealQrCodeCanvas(groupId = group.groupId, color = Color(0xFF111827))
                 }
                 Text(
                     text = "Group QR Code",
@@ -575,28 +576,23 @@ private fun SmallAction(
 }
 
 @Composable
-private fun QrPlaceholder(seed: String, color: Color) {
-    Canvas(modifier = Modifier.size(104.dp)) {
-        val n = 11
-        val cell = size.width / n
-        val rnd = java.util.Random(seed.hashCode().toLong())
-        for (r in 0 until n) {
-            for (c in 0 until n) {
-                val inTopLeft = r < 3 && c < 3
-                val inTopRight = r < 3 && c >= n - 3
-                val inBottomLeft = r >= n - 3 && c < 3
-                val filled = if (inTopLeft || inTopRight || inBottomLeft) {
-                    val rr = if (r >= n - 3) r - (n - 3) else r
-                    val cc = if (c >= n - 3) c - (n - 3) else c
-                    !(rr == 1 && cc == 1)
-                } else {
-                    rnd.nextBoolean()
-                }
-                if (filled) {
+private fun RealQrCodeCanvas(groupId: String, color: Color) {
+    val matrix = remember(groupId) {
+        runCatching { QrInviteCodec.encodeMatrix(groupId, size = 45) }.getOrNull()
+    }
+    Canvas(modifier = Modifier.size(164.dp)) {
+        val grid = matrix ?: return@Canvas
+        val rows = grid.size
+        val cols = grid.firstOrNull()?.size ?: return@Canvas
+        val cellW = size.width / cols
+        val cellH = size.height / rows
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                if (grid[r][c]) {
                     drawRect(
                         color = color,
-                        topLeft = Offset(c * cell, r * cell),
-                        size = Size(cell, cell)
+                        topLeft = Offset(c * cellW, r * cellH),
+                        size = Size(cellW + 0.5f, cellH + 0.5f)
                     )
                 }
             }

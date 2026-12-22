@@ -1,6 +1,7 @@
 package com.example.notify.screens.group
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,10 +38,15 @@ import androidx.navigation.NavController
 import com.example.notify.R
 import com.example.notify.composables.DetailCard
 import com.example.notify.composables.DetailHeader
+import com.example.notify.composables.SectionLabel
+import com.example.notify.domain.QrInviteCodec
 import com.example.notify.navigation.Screens
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.uiState.JoinGroupState
 import com.example.notify.viewModels.JoinGroupViewModel
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 @Composable
 fun JoinGroupScreen(
@@ -76,7 +83,7 @@ fun JoinGroupScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             DetailHeader(
-                title = "Join Group",
+                title = "Join Academic Group",
                 onBack = { navController.popBackStack() }
             )
 
@@ -89,6 +96,61 @@ fun JoinGroupScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 DetailCard {
+                    SectionLabel("Option 1 — Scan Group QR Code")
+                    Text(
+                        text = "Point your camera at the Group QR Code displayed on your Creator's Group Details screen.",
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        color = Color(0xFF6B7280),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
+                    )
+                    OutlinedButton(
+                        enabled = !isLoading,
+                        onClick = {
+                            val options = GmsBarcodeScannerOptions.Builder()
+                                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                                .enableAutoZoom()
+                                .build()
+                            val scanner = GmsBarcodeScanning.getClient(context, options)
+                            scanner.startScan()
+                                .addOnSuccessListener { barcode ->
+                                    val code = QrInviteCodec.extractInviteCode(barcode.rawValue)
+                                    if (!code.isNullOrBlank()) {
+                                        groupId = code
+                                        viewModel.joinGroup(code)
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Invalid QR code scanned.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                                .addOnFailureListener { err ->
+                                    Toast.makeText(
+                                        context,
+                                        err.message ?: "QR scanner unavailable on this device; paste the Invite Code below.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                        },
+                        border = BorderStroke(1.5.dp, purple),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Text(
+                            text = "Scan Group QR Code",
+                            color = purple,
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                DetailCard {
+                    SectionLabel("Option 2 — Enter Invite Code")
                     OutlinedTextField(
                         value = groupId,
                         onValueChange = {
@@ -100,7 +162,9 @@ fun JoinGroupScreen(
                         isError = errorMsg != null,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
                     )
                     if (errorMsg != null) {
                         Text(
@@ -111,25 +175,26 @@ fun JoinGroupScreen(
                             modifier = Modifier.padding(top = 6.dp)
                         )
                     }
-                }
 
-                Button(
-                    onClick = { viewModel.joinGroup(groupId) },
-                    enabled = !isLoading && groupId.trim().isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = purple),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(color = Color.White)
-                    } else {
-                        Text(
-                            text = "Join with Invite Code",
-                            fontFamily = fontFamily,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    Button(
+                        onClick = { viewModel.joinGroup(groupId) },
+                        enabled = !isLoading && groupId.trim().isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = purple),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .height(50.dp)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(color = Color.White)
+                        } else {
+                            Text(
+                                text = "Join with Invite Code",
+                                fontFamily = fontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

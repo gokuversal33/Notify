@@ -88,15 +88,15 @@ fun FloatingActionSphere(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SphereMenuItem("Add Reminder", Icons.Default.Add, purple) {
+                    SphereMenuItem("Add Task / Reminder", Icons.Default.Add, purple) {
                         expanded = false
                         navController.navigate(Screens.ScreenAddAlarmRoute.route)
                     }
-                    SphereMenuItem("More Info", Icons.Default.Info, purple) {
+                    SphereMenuItem("Completion Insights", Icons.Default.Info, purple) {
                         expanded = false
                         navController.navigate(Screens.ScreenMoreInfoRoute.route)
                     }
-                    SphereMenuItem("Sync Calendar", Icons.Default.DateRange, purple) {
+                    SphereMenuItem("Calendar & Sync", Icons.Default.DateRange, purple) {
                         expanded = false
                         navController.navigate(Screens.ScreenSyncCalendarRoute.route)
                     }
