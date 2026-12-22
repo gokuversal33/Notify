@@ -24,9 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.notify.R
-import com.example.notify.data.AlarmStatus
 import com.example.notify.data.Alarms
-import com.example.notify.data.mockStatusFor
+import com.example.notify.domain.TaskStatus
 import com.example.notify.navigation.Screens
 import com.example.notify.ui.theme.fontFamily
 
@@ -34,7 +33,7 @@ import com.example.notify.ui.theme.fontFamily
 fun AlarmCard(
     alarms: Alarms,
     navController: NavController,
-    status: AlarmStatus = mockStatusFor(alarms)
+    status: TaskStatus = alarms.taskStatus
 ) {
     val purple = colorResource(id = R.color.purpleMain)
     val hour12 = when {
@@ -45,6 +44,7 @@ fun AlarmCard(
     val minute = alarms.endMinute.toString().padStart(2, '0')
     val amPm = if (alarms.endHour >= 12) "PM" else "AM"
     val dateTime = "${alarms.endDateDisplay} • $hour12:$minute $amPm"
+    val groupTag = if (alarms.isPersonal) "Personal" else alarms.groupDisp.ifBlank { "Group" }
 
     Card(
         modifier = Modifier
@@ -52,9 +52,8 @@ fun AlarmCard(
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(20.dp))
             .clickable {
-                navController.navigate(
-                    "${Screens.ScreenAlarmInfoRoute.route}/currentGroupId/${alarms.currentGroupId}/alarmId/${alarms.alarmId}"
-                )
+                val groupArg = if (alarms.isPersonal) "personal" else alarms.currentGroupId
+                navController.navigate(Screens.alarmInfoRoute(groupArg, alarms.alarmId))
             },
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White)
@@ -66,7 +65,7 @@ fun AlarmCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Chip(
-                    text = alarms.groupDisp,
+                    text = groupTag,
                     background = purple.copy(alpha = 0.12f),
                     textColor = purple
                 )
@@ -87,8 +86,8 @@ fun AlarmCard(
                     .background(Color(0xFFF1F2F4))
             )
             Text(
-                text = dateTime,
-                fontSize = 14.sp,
+                text = "$dateTime  •  ${alarms.assigneeSummary()}",
+                fontSize = 13.sp,
                 fontFamily = fontFamily,
                 color = Color(0xFF6B7280),
                 modifier = Modifier.padding(top = 12.dp)

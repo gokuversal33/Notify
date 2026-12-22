@@ -4,8 +4,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,13 +20,10 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxWidth
 import com.example.notify.R
-import com.example.notify.data.AlarmStatus
+import com.example.notify.domain.TaskStatus
 import com.example.notify.ui.theme.fontFamily
 
-/** Small rounded label, used for group names, status and role. */
 @Composable
 fun Chip(text: String, background: Color, textColor: Color, modifier: Modifier = Modifier) {
     Text(
@@ -39,28 +40,29 @@ fun Chip(text: String, background: Color, textColor: Color, modifier: Modifier =
 }
 
 @Composable
-fun StatusChip(status: AlarmStatus) {
+fun StatusChip(status: TaskStatus) {
     when (status) {
-        AlarmStatus.IN_PROGRESS -> Chip(status.label, Color(0xFFFEF3C7), Color(0xFFB45309))
-        AlarmStatus.COMPLETED -> Chip(status.label, Color(0xFFDCFCE7), Color(0xFF15803D))
+        TaskStatus.IN_PROGRESS -> Chip(status.label, Color(0xFFFEF3C7), Color(0xFFB45309))
+        TaskStatus.TO_REVIEW -> Chip(status.label, Color(0xFFDBEAFE), Color(0xFF1D4ED8))
+        TaskStatus.COMPLETED -> Chip(status.label, Color(0xFFDCFCE7), Color(0xFF15803D))
     }
 }
 
-/** Filter row: All / In Progress / Completed. selected == null means "All". */
 @Composable
 fun FilterChipRow(
-    selected: AlarmStatus?,
-    onSelect: (AlarmStatus?) -> Unit,
+    selected: TaskStatus?,
+    onSelect: (TaskStatus?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         FilterChipItem("All", selected == null) { onSelect(null) }
-        AlarmStatus.values().forEach { status ->
+        TaskStatus.entries.forEach { status ->
             FilterChipItem(status.label, selected == status) { onSelect(status) }
         }
     }

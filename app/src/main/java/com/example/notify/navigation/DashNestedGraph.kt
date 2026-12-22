@@ -26,7 +26,7 @@ fun NavGraphBuilder.dashGraph(navController: NavController){
             ProfileScreen(navController = navController)
         }
         composable(
-            route = "${Screens.ScreenAlarmInfoRoute.route}/currentGroupId/{currentGroupId}/alarmId/{alarmId}",
+            route = Screens.ALARM_INFO_PATTERN,
             arguments = listOf(
                 navArgument("currentGroupId") { type = NavType.StringType },
                 navArgument("alarmId") { type = NavType.StringType }

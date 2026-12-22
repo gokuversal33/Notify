@@ -71,10 +71,8 @@ fun SettingsScreen(
         .joinToString("") { it.first().uppercase() }
         .ifBlank { "?" }
 
-    // Mock preference state (not saved anywhere yet)
-    var pushEnabled by remember { mutableStateOf(true) }
+    var localAlertsEnabled by remember { mutableStateOf(true) }
     var soundEnabled by remember { mutableStateOf(true) }
-    var emailEnabled by remember { mutableStateOf(false) }
 
     Surface(
         color = purple,
@@ -153,24 +151,17 @@ fun SettingsScreen(
                 // ALERT PREFERENCES
                 SettingsCard(title = "ALERT PREFERENCES") {
                     ToggleRow(
-                        title = "Push Notifications",
-                        subtitle = "Receive synchronized group alerts",
-                        checked = pushEnabled,
-                        onCheckedChange = { pushEnabled = it },
+                        title = "Scheduled Local Alerts",
+                        subtitle = "Deliver device notifications for group and personal deadlines",
+                        checked = localAlertsEnabled,
+                        onCheckedChange = { localAlertsEnabled = it },
                         showDivider = true
                     )
                     ToggleRow(
                         title = "Sound & Vibration",
-                        subtitle = "Play alarm tone when reminder triggers",
+                        subtitle = "Play alert tone when a scheduled deadline triggers",
                         checked = soundEnabled,
                         onCheckedChange = { soundEnabled = it },
-                        showDivider = true
-                    )
-                    ToggleRow(
-                        title = "Email Alerts",
-                        subtitle = "Send backup reminder notifications",
-                        checked = emailEnabled,
-                        onCheckedChange = { emailEnabled = it },
                         showDivider = false
                     )
                 }

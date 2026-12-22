@@ -40,9 +40,7 @@ import com.example.notify.composables.DashHead
 import com.example.notify.composables.FilterChipRow
 import com.example.notify.composables.FloatingActionSphere
 import com.example.notify.composables.NavigationBar
-import com.example.notify.data.AlarmStatus
-import com.example.notify.data.mockStatusFor
-import com.example.notify.navigation.Screens
+import com.example.notify.domain.TaskStatus
 import com.example.notify.viewModels.DashboardViewModel
 
 @Composable
@@ -50,8 +48,8 @@ fun Dashboard(navController: NavController,
               viewModel : DashboardViewModel = hiltViewModel(),
 ) {
     val alarms by viewModel.alarms.observeAsState(initial = emptyList())
-    var filter by remember { mutableStateOf<AlarmStatus?>(null) }
-    val visibleAlarms = alarms.filter { filter == null || mockStatusFor(it) == filter }
+    var filter by remember { mutableStateOf<TaskStatus?>(null) }
+    val visibleAlarms = alarms.filter { filter == null || it.taskStatus == filter }
 
     LaunchedEffect(Unit) {
         viewModel.fetchAlarms()

@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,32 +25,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.notify.R
-import com.example.notify.data.GroupRole
 import com.example.notify.data.Groups
-import com.example.notify.data.mockActiveAlertsFor
-import com.example.notify.data.mockRoleFor
+import com.example.notify.domain.GroupMemberRole
+import com.example.notify.navigation.Screens
 import com.example.notify.ui.theme.fontFamily
+import com.google.firebase.auth.FirebaseAuth
 
 @Composable
-fun GroupCard(groups: Groups, navController: NavController) {
+fun GroupCard(
+    groups: Groups,
+    navController: NavController,
+    currentUserEmail: String? = FirebaseAuth.getInstance().currentUser?.email
+) {
     val purple = colorResource(id = R.color.purpleMain)
-    val role = mockRoleFor(groups)
-    val alerts = mockActiveAlertsFor(groups)
-    val alertText = if (alerts == 1) "1 Active Alert" else "$alerts Active Alerts"
+    val role = groups.roleFor(currentUserEmail)
+    val reminderCount = groups.activeReminderCount
+    val reminderLabel = if (reminderCount == 1) "1 Active Reminder" else "$reminderCount Active Reminders"
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(20.dp))
-            .clickable { navController.navigate("groupInfoScreen/${groups.groupId}") },
+            .clickable { navController.navigate(Screens.groupInfoRoute(groups.groupId)) },
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
+                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -67,25 +69,18 @@ fun GroupCard(groups: Groups, navController: NavController) {
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF111827)
                     )
-                    if (role == GroupRole.LEADER) {
+                    if (role != GroupMemberRole.MEMBER) {
                         Chip(role.label, purple.copy(alpha = 0.12f), purple)
                     } else {
                         Chip(role.label, Color(0xFFF1F2F4), Color(0xFF6B7280))
                     }
                 }
                 Text(
-                    text = "${groups.memberCount} Members  •  $alertText",
+                    text = "${groups.memberCount} Members  •  $reminderLabel",
                     fontSize = 14.sp,
                     fontFamily = fontFamily,
                     color = Color(0xFF6B7280),
                     modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-            IconButton(onClick = { /* TODO: group options menu */ }) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Group options",
-                    tint = Color(0xFF6B7280)
                 )
             }
             Icon(

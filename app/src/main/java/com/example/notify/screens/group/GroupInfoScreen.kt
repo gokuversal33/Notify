@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,13 +46,12 @@ import com.example.notify.composables.Chip
 import com.example.notify.composables.DetailCard
 import com.example.notify.composables.DetailHeader
 import com.example.notify.composables.SectionLabel
-import com.example.notify.data.GroupRole
 import com.example.notify.data.Groups
-import com.example.notify.data.mockGroupDescription
-import com.example.notify.data.mockRoleFor
+import com.example.notify.domain.GroupMemberRole
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.uiState.LeaveGroupState
 import com.example.notify.viewModels.GroupInfoViewModel
+import com.google.firebase.auth.FirebaseAuth
 
 @Composable
 fun GroupInfoScreen(
@@ -137,9 +137,9 @@ fun GroupDetails(group: Groups) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    // Mock role, same one the group list uses. Replace with a real admin check later.
-    val role = mockRoleFor(group)
-    val isLeader = role == GroupRole.LEADER
+    val currentUserEmail = remember { FirebaseAuth.getInstance().currentUser?.email }
+    val role = group.roleFor(currentUserEmail)
+    val canManageGroup = role == GroupMemberRole.CREATOR
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
@@ -154,14 +154,14 @@ fun GroupDetails(group: Groups) {
                     color = Color(0xFF1F2937),
                     modifier = Modifier.weight(1f)
                 )
-                if (isLeader) {
+                if (role != GroupMemberRole.MEMBER) {
                     Chip(role.label, purple.copy(alpha = 0.12f), purple)
                 } else {
                     Chip(role.label, Color(0xFFF1F2F4), Color(0xFF6B7280))
                 }
             }
             Text(
-                text = mockGroupDescription(group),
+                text = group.summaryDescription(),
                 fontSize = 13.sp,
                 fontFamily = fontFamily,
                 color = Color(0xFF6B7280),
@@ -269,17 +269,18 @@ fun GroupDetails(group: Groups) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 group.members.forEach { member ->
+                    val memberRole = group.roleFor(member)
                     MemberRow(
                         name = member,
-                        isCreator = member == group.creatorUsername,
-                        showAdminActions = isLeader
+                        memberRole = memberRole,
+                        showAdminActions = canManageGroup && memberRole != GroupMemberRole.CREATOR
                     )
                 }
             }
         }
 
-        // Admin controls (shown only to leaders)
-        if (isLeader) {
+        // Creator controls (shown only to group Creator)
+        if (canManageGroup) {
             DetailCard {
                 SectionLabel("Admin Privileges")
                 Box(
@@ -326,7 +327,11 @@ fun GroupDetails(group: Groups) {
 }
 
 @Composable
-private fun MemberRow(name: String, isCreator: Boolean, showAdminActions: Boolean) {
+private fun MemberRow(
+    name: String,
+    memberRole: GroupMemberRole,
+    showAdminActions: Boolean
+) {
     val purple = colorResource(id = R.color.purpleMain)
     val initials = name.trim().split(" ", ".", "_")
         .filter { it.isNotBlank() }
@@ -370,13 +375,15 @@ private fun MemberRow(name: String, isCreator: Boolean, showAdminActions: Boolea
                 color = Color(0xFF1F2937)
             )
             Text(
-                text = if (isCreator) "Group Admin" else "Member",
+                text = memberRole.label,
                 fontSize = 12.sp,
                 fontFamily = fontFamily,
                 color = Color(0xFF6B7280)
             )
         }
-        if (isCreator) {
+        if (memberRole == GroupMemberRole.CREATOR) {
+            Chip("Creator", purple.copy(alpha = 0.12f), purple)
+        } else if (memberRole == GroupMemberRole.ADMIN && !showAdminActions) {
             Chip("Admin", purple.copy(alpha = 0.12f), purple)
         } else if (showAdminActions) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

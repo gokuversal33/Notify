@@ -52,13 +52,13 @@ import com.example.notify.composables.DetailCard
 import com.example.notify.composables.DetailHeader
 import com.example.notify.composables.HeaderIconButton
 import com.example.notify.composables.SectionLabel
-import com.example.notify.data.AlarmStatus
 import com.example.notify.data.Alarms
-import com.example.notify.data.mockAssignedTo
-import com.example.notify.data.mockRemarkFor
-import com.example.notify.data.mockStatusFor
+import com.example.notify.domain.TaskStatus
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.viewModels.AlarmInfoViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun AlarmInfoScreen(navController: NavController,
@@ -122,13 +122,11 @@ fun AlarmInfoScreen(navController: NavController,
 fun AlarmDetails(alarm: Alarms) {
     val purple = colorResource(id = R.color.purpleMain)
 
-    // Mock state, not saved anywhere yet
-    var status by remember(alarm.alarmId) { mutableStateOf(mockStatusFor(alarm)) }
-    var intervalOn by remember { mutableStateOf(false) }
-    var days by remember { mutableStateOf("0") }
-    var hours by remember { mutableStateOf("2") }
-    var minutes by remember { mutableStateOf("30") }
-    val remark = mockRemarkFor(alarm)
+    var status by remember(alarm.alarmId, alarm.status) { mutableStateOf(alarm.taskStatus) }
+    var intervalOn by remember(alarm.alarmId) { mutableStateOf(alarm.intervalInMillis > 0L) }
+    var days by remember(alarm.alarmId) { mutableStateOf(alarm.intervalDays.toString()) }
+    var hours by remember(alarm.alarmId) { mutableStateOf(alarm.intervalHours.toString()) }
+    var minutes by remember(alarm.alarmId) { mutableStateOf(alarm.intervalMinutes.toString()) }
 
     Column(
         modifier = Modifier
@@ -160,7 +158,7 @@ fun AlarmDetails(alarm: Alarms) {
             )
             MetaRow(Icons.Default.DateRange, "Starts: ${alarm.dateDisplay} at ${formatTime(alarm.hour, alarm.minute)}")
             MetaRow(Icons.Default.DateRange, "Ends: ${alarm.endDateDisplay} at ${formatTime(alarm.endHour, alarm.endMinute)}")
-            MetaRow(Icons.Default.Person, "Assigned to: ${mockAssignedTo(alarm)}")
+            MetaRow(Icons.Default.Person, "Assigned to: ${alarm.assigneeSummary()}")
         }
 
         // Interval mode
@@ -221,19 +219,26 @@ fun AlarmDetails(alarm: Alarms) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StatusOption(
-                    label = AlarmStatus.IN_PROGRESS.label,
-                    selected = status == AlarmStatus.IN_PROGRESS,
+                    label = TaskStatus.IN_PROGRESS.label,
+                    selected = status == TaskStatus.IN_PROGRESS,
                     selectedBackground = Color(0xFFFEF3C7),
                     selectedText = Color(0xFFB45309),
                     modifier = Modifier.weight(1f)
-                ) { status = AlarmStatus.IN_PROGRESS }
+                ) { status = TaskStatus.IN_PROGRESS }
                 StatusOption(
-                    label = AlarmStatus.COMPLETED.label,
-                    selected = status == AlarmStatus.COMPLETED,
+                    label = TaskStatus.TO_REVIEW.label,
+                    selected = status == TaskStatus.TO_REVIEW,
+                    selectedBackground = Color(0xFFDBEAFE),
+                    selectedText = Color(0xFF1D4ED8),
+                    modifier = Modifier.weight(1f)
+                ) { status = TaskStatus.TO_REVIEW }
+                StatusOption(
+                    label = TaskStatus.COMPLETED.label,
+                    selected = status == TaskStatus.COMPLETED,
                     selectedBackground = Color(0xFFDCFCE7),
                     selectedText = Color(0xFF15803D),
                     modifier = Modifier.weight(1f)
-                ) { status = AlarmStatus.COMPLETED }
+                ) { status = TaskStatus.COMPLETED }
             }
         }
 
@@ -249,40 +254,58 @@ fun AlarmDetails(alarm: Alarms) {
             )
         }
 
-        // Leader remarks (mock)
+        // Creator / Admin remarks
         DetailCard {
-            SectionLabel("Leader Remarks")
-            Column(
-                modifier = Modifier
-                    .padding(top = 10.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFFFAF5FF))
-                    .padding(12.dp)
-            ) {
-                Row {
-                    Text(
-                        text = remark.author,
-                        fontSize = 12.sp,
-                        fontFamily = fontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = purple,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = remark.time,
-                        fontSize = 12.sp,
-                        fontFamily = fontFamily,
-                        color = Color(0xFF6B7280)
-                    )
-                }
+            SectionLabel("Creator / Admin Remarks")
+            if (alarm.latestRemark.isBlank()) {
                 Text(
-                    text = remark.body,
+                    text = "No remarks recorded yet.",
                     fontSize = 13.sp,
                     fontFamily = fontFamily,
-                    color = Color(0xFF1F2937),
-                    modifier = Modifier.padding(top = 4.dp)
+                    color = Color(0xFF6B7280),
+                    modifier = Modifier.padding(top = 8.dp)
                 )
+            } else {
+                val formattedTime = remember(alarm.latestRemarkTimeMillis) {
+                    if (alarm.latestRemarkTimeMillis > 0L) {
+                        SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault())
+                            .format(Date(alarm.latestRemarkTimeMillis))
+                    } else {
+                        ""
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFAF5FF))
+                        .padding(12.dp)
+                ) {
+                    Row {
+                        Text(
+                            text = alarm.latestRemarkAuthor.ifBlank { "Creator" },
+                            fontSize = 12.sp,
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = purple,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = formattedTime,
+                            fontSize = 12.sp,
+                            fontFamily = fontFamily,
+                            color = Color(0xFF6B7280)
+                        )
+                    }
+                    Text(
+                        text = alarm.latestRemark,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        color = Color(0xFF1F2937),
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
         }
     }

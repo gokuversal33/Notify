@@ -36,6 +36,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.notify.R
 import com.example.notify.composables.DashHead
+import com.example.notify.navigation.Screens
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.uiState.JoinGroupState
 import com.example.notify.viewModels.JoinGroupViewModel
@@ -53,7 +54,9 @@ fun JoinGroupScreen(navController: NavController, viewModel: JoinGroupViewModel 
             val key = remember { mutableStateOf(0) }
             LaunchedEffect(key.value) {
                 key.value += 1
-                navController.navigate("groupScreen") // Replace "groupScreen" with your actual destination route
+                navController.navigate(Screens.ScreenGroupRoute.route) {
+                    popUpTo(Screens.ScreenGroupRoute.route) { inclusive = true }
+                }
             }
         }
         else -> {
