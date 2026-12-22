@@ -1,5 +1,6 @@
 package com.example.notify.domain
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -63,10 +64,12 @@ object CalendarMonthGridBuilder {
 
 object PhoneCalendarExporter {
     private const val APP_URI_PREFIX = "groupsync://alarm/"
+    private const val LOCAL_CALENDAR_NAME = "GroupSync"
+    private const val LOCAL_CALENDAR_COLOR = 0xFF6A1B9A.toInt()
 
     fun buildEventSpec(alarm: Alarms): LocalCalendarEventSpec {
         val scopePrefix = if (alarm.isPersonal) "Personal" else alarm.groupDisp.ifBlank { "Group" }
-        val endMillis = alarm.endTimeInMillis.coerceAtLeast(System.currentTimeMillis())
+        val endMillis = if (alarm.endTimeInMillis > 0L) alarm.endTimeInMillis else System.currentTimeMillis()
         val beginMillis = if (alarm.startTimeInMillis in 1 until endMillis) {
             alarm.startTimeInMillis
         } else {
@@ -108,8 +111,8 @@ object PhoneCalendarExporter {
     fun syncRemindersToDeviceCalendar(context: Context, alarms: List<Alarms>): Result<Int> {
         return runCatching {
             val resolver = context.contentResolver
-            val calendarId = findWritableLocalCalendarId(context)
-                ?: throw IllegalStateException("No writable local phone calendar found on this device.")
+            val calendarId = findOrCreateLocalCalendarId(context)
+                ?: throw IllegalStateException("Could not create the GroupSync calendar on this device.")
             val tz = TimeZone.getDefault().id
             var syncedCount = 0
 
@@ -127,7 +130,7 @@ object PhoneCalendarExporter {
 
                 val existingId = findExistingEventId(context, calendarId, spec.customAppUri)
                 if (existingId != null) {
-                    val updateUri = android.content.ContentUris.withAppendedId(
+                    val updateUri = ContentUris.withAppendedId(
                         CalendarContract.Events.CONTENT_URI,
                         existingId
                     )
@@ -141,26 +144,40 @@ object PhoneCalendarExporter {
         }
     }
 
-    private fun findWritableLocalCalendarId(context: Context): Long? {
-        val projection = arrayOf(
-            CalendarContract.Calendars._ID,
-            CalendarContract.Calendars.IS_PRIMARY,
-            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
-        )
-        val selection = "${CalendarContract.Calendars.VISIBLE} = 1 AND " +
-            "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR}"
-        context.contentResolver.query(
+    // The phone's primary calendar usually belongs to a Google account and syncs to the cloud.
+    // The panel ruled that out, so GroupSync writes only to its own ACCOUNT_TYPE_LOCAL calendar.
+    private fun findOrCreateLocalCalendarId(context: Context): Long? {
+        val resolver = context.contentResolver
+        resolver.query(
             CalendarContract.Calendars.CONTENT_URI,
-            projection,
-            selection,
-            null,
-            "${CalendarContract.Calendars.IS_PRIMARY} DESC"
+            arrayOf(CalendarContract.Calendars._ID),
+            "${CalendarContract.Calendars.ACCOUNT_TYPE} = ? AND ${CalendarContract.Calendars.ACCOUNT_NAME} = ?",
+            arrayOf(CalendarContract.ACCOUNT_TYPE_LOCAL, LOCAL_CALENDAR_NAME),
+            null
         )?.use { cursor ->
             if (cursor.moveToFirst()) {
                 return cursor.getLong(0)
             }
         }
-        return null
+
+        // Android accepts new calendars only from a caller acting as the account's sync adapter.
+        val insertUri = CalendarContract.Calendars.CONTENT_URI.buildUpon()
+            .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, LOCAL_CALENDAR_NAME)
+            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            .build()
+        val values = ContentValues().apply {
+            put(CalendarContract.Calendars.ACCOUNT_NAME, LOCAL_CALENDAR_NAME)
+            put(CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            put(CalendarContract.Calendars.NAME, LOCAL_CALENDAR_NAME)
+            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, LOCAL_CALENDAR_NAME)
+            put(CalendarContract.Calendars.CALENDAR_COLOR, LOCAL_CALENDAR_COLOR)
+            put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.CAL_ACCESS_OWNER)
+            put(CalendarContract.Calendars.OWNER_ACCOUNT, LOCAL_CALENDAR_NAME)
+            put(CalendarContract.Calendars.VISIBLE, 1)
+            put(CalendarContract.Calendars.SYNC_EVENTS, 1)
+        }
+        return resolver.insert(insertUri, values)?.let { ContentUris.parseId(it) }
     }
 
     private fun findExistingEventId(context: Context, calendarId: Long, customUri: String): Long? {
