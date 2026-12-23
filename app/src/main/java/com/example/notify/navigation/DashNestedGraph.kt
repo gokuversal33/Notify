@@ -8,6 +8,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.navigation
 import com.example.notify.screens.dashboard.AddAlarmScreen
 import com.example.notify.screens.dashboard.AlarmInfoScreen
+import com.example.notify.screens.dashboard.Dashboard
 import com.example.notify.screens.dashboard.ProfileScreen
 import com.example.notify.screens.group.GroupScreen
 
@@ -16,6 +17,9 @@ fun NavGraphBuilder.dashGraph(navController: NavController){
         startDestination = Screens.ScreenDashRoute.route,
         route = Screens.AppRoute.route
     ) {
+        composable(route = Screens.ScreenDashRoute.route) {
+            Dashboard(navController = navController)
+        }
         composable(route = Screens.ScreenAddAlarmRoute.route) {
             AddAlarmScreen(navController = navController)
         }
