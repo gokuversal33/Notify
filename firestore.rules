@@ -1,0 +1,98 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myEmail() {
+      return request.auth.token.email;
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+
+      match /personalReminders/{alarmId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+
+        match /history/{entryId} {
+          allow read, write: if signedIn() && request.auth.uid == uid;
+        }
+      }
+    }
+
+    match /groups/{groupId} {
+      function newData() { return request.resource.data; }
+      function isMember() { return signedIn() && myEmail() in resource.data.members; }
+      function isCreator() { return signedIn() && myEmail() == resource.data.creatorEmail; }
+      function changesOnly(keys) {
+        return newData().diff(resource.data).affectedKeys().hasOnly(keys);
+      }
+
+      function isJoin() {
+        return !(myEmail() in resource.data.members)
+          && newData().members == resource.data.members.concat([myEmail()])
+          && newData().memberCount == resource.data.memberCount + 1
+          && changesOnly(['members', 'memberCount']);
+      }
+
+      function isLeave() {
+        return isMember()
+          && newData().members == resource.data.members.removeAll([myEmail()])
+          && newData().memberCount == resource.data.memberCount - 1
+          && (
+            (!isCreator()
+                && changesOnly(['members', 'memberCount', 'adminEmails'])
+                && newData().adminEmails == resource.data.adminEmails.removeAll([myEmail()]))
+            || (isCreator()
+                && newData().creatorEmail == newData().members[0]
+                && newData().members[0] in newData().adminEmails)
+          );
+      }
+
+      allow get: if signedIn();
+      allow list: if isMember();
+      allow create: if signedIn()
+        && newData().creatorEmail == myEmail()
+        && newData().members == [myEmail()]
+        && newData().adminEmails == [myEmail()]
+        && newData().memberCount == 1;
+      allow update: if signedIn() && (isJoin() || isLeave() || isCreator());
+      allow delete: if isCreator();
+
+      match /Alarms/{alarmId} {
+        function group() {
+          return get(/databases/$(database)/documents/groups/$(groupId)).data;
+        }
+        function isGroupMember() {
+          return signedIn() && myEmail() in group().members;
+        }
+        function isCreatorOrAdmin() {
+          return signedIn() && (myEmail() == group().creatorEmail || myEmail() in group().adminEmails);
+        }
+        // An empty assignee list means the task is assigned to all members.
+        function isAssignee() {
+          return resource.data.get('assignees', []).size() == 0
+            || myEmail() in resource.data.assignees;
+        }
+        function isMemberStatusSubmission() {
+          return isGroupMember()
+            && isAssignee()
+            && resource.data.get('status', 'IN_PROGRESS') != 'COMPLETED'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+            && request.resource.data.status in ['IN_PROGRESS', 'TO_REVIEW'];
+        }
+
+        allow read: if isGroupMember();
+        allow create, delete: if isCreatorOrAdmin();
+        allow update: if isCreatorOrAdmin() || isMemberStatusSubmission();
+
+        match /history/{entryId} {
+          allow read: if isGroupMember();
+          allow create: if isGroupMember() && request.resource.data.actorEmail == myEmail();
+          allow delete: if isCreatorOrAdmin();
+        }
+      }
+    }
+  }
+}

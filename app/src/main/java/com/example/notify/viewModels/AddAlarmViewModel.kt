@@ -1,11 +1,10 @@
 package com.example.notify.viewModels
 
-
-
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.notify.alarmManager.AlarmScheduler
 import com.example.notify.data.AlarmGroup
 import com.example.notify.data.Alarms
 import com.example.notify.repositories.AlarmRepository
@@ -18,15 +17,15 @@ import javax.inject.Inject
 
 @HiltViewModel
 class AddAlarmViewModel @Inject constructor(
-    private val alarmRepository: AlarmRepository
+    private val alarmRepository: AlarmRepository,
+    private val alarmScheduler: AlarmScheduler
 ) : ViewModel() {
 
-    private val _alarms = MutableLiveData<List<Alarms>>()
-    val alarms: LiveData<List<Alarms>> = _alarms
-
     private val _groupsResult = MutableLiveData<GroupsResult>()
-    val groupsResult: LiveData<GroupsResult>
-        get() = _groupsResult
+    val groupsResult: LiveData<GroupsResult> get() = _groupsResult
+
+    private val _groupMembers = MutableLiveData<List<String>>(emptyList())
+    val groupMembers: LiveData<List<String>> get() = _groupMembers
 
     fun fetchGroupsForUser() {
         viewModelScope.launch {
@@ -37,11 +36,31 @@ class AddAlarmViewModel @Inject constructor(
             _groupsResult.value = result
         }
     }
-    fun saveAlarm(alarms: Alarms, selectedGroup: AlarmGroup?) {
+
+    fun loadMembersForGroup(groupId: String) {
         viewModelScope.launch {
-            selectedGroup?.let { group ->
-                val selectedGroupId = group.id
-                alarmRepository.saveAlarm(alarms, selectedGroupId)
+            _groupMembers.value = if (groupId.isBlank()) {
+                emptyList()
+            } else {
+                alarmRepository.getGroupMembers(groupId)
+            }
+        }
+    }
+
+    fun saveAlarm(
+        alarms: Alarms,
+        selectedGroup: AlarmGroup?,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            try {
+                val targetGroupId = if (alarms.isPersonal) "personal" else selectedGroup?.id
+                alarmRepository.saveAlarm(alarms, targetGroupId)
+                alarmScheduler.schedule(alarms.copy(currentGroupId = targetGroupId.orEmpty()))
+                onSuccess()
+            } catch (e: Exception) {
+                onError(e.message ?: "Could not save reminder.")
             }
         }
     }

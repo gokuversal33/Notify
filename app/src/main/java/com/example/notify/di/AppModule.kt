@@ -19,17 +19,18 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
 
     @Singleton
     @Provides
-    fun provideAlarmRepository(firebaseFirestore: FirebaseFirestore, firebaseAuth: FirebaseAuth): AlarmRepository {
+    fun provideAlarmRepository(
+        firebaseFirestore: FirebaseFirestore,
+        firebaseAuth: FirebaseAuth
+    ): AlarmRepository {
         return AlarmRepositoryImpl(firebaseFirestore, firebaseAuth)
     }
-
 
     @Provides
     fun provideSharedPreferencesManager(context: Context): SharedPreferencesManager {
@@ -44,18 +45,25 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun providesFirebaseAuth() = FirebaseAuth.getInstance()
+    fun providesFirebaseAuth(): FirebaseAuth = FirebaseAuth.getInstance()
 
     @Provides
     @Singleton
-    fun providesAuthRepository(firebaseAuth: FirebaseAuth): AuthRepository {
-        return AuthRepositoryImpl(firebaseAuth)
+    fun providesAuthRepository(
+        firebaseAuth: FirebaseAuth,
+        firebaseFirestore: FirebaseFirestore
+    ): AuthRepository {
+        return AuthRepositoryImpl(firebaseAuth, firebaseFirestore)
     }
 
     @Provides
     @Singleton
-    fun providesGroupRepository(firebaseFirestore: FirebaseFirestore, firebaseAuth: FirebaseAuth): GroupRepository {
-        return GroupRepositoryImpl(firebaseFirestore, firebaseAuth)
+    fun providesGroupRepository(
+        firebaseFirestore: FirebaseFirestore,
+        firebaseAuth: FirebaseAuth,
+        alarmScheduler: AlarmScheduler
+    ): GroupRepository {
+        return GroupRepositoryImpl(firebaseFirestore, firebaseAuth, alarmScheduler)
     }
 
     @Provides

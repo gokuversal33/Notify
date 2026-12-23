@@ -3,211 +3,493 @@ package com.example.notify.repositories
 import android.util.Log
 import com.example.notify.data.AlarmGroup
 import com.example.notify.data.Alarms
+import com.example.notify.data.Groups
+import com.example.notify.data.generateUniqueId
+import com.example.notify.domain.FirestoreSchema
+import com.example.notify.domain.GroupMemberRole
+import com.example.notify.domain.GroupOperationException
+import com.example.notify.domain.HistoryAction
+import com.example.notify.domain.ReminderLifecycleRulesEngine
+import com.example.notify.domain.TaskHistoryEntry
+import com.example.notify.domain.TaskStatus
 import com.example.notify.uiState.GroupsResult
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
-
 
 class AlarmRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth
 ) : AlarmRepository {
 
-    override suspend fun saveAlarm(alarms: Alarms, selectedGroupId: String?) {
-        if (selectedGroupId != null) {
-            try {
-                val alarmId = alarms.alarmId
+    private fun groupsCol() = firestore.collection(FirestoreSchema.GROUPS)
 
-                val alarmDocRef = firestore.collection("Groups").document(selectedGroupId)
-                    .collection("Alarms").document(alarmId)
-                alarmDocRef.set(alarms)
+    private fun personalCol(uid: String) = firestore.collection(FirestoreSchema.USERS)
+        .document(uid)
+        .collection(FirestoreSchema.PERSONAL_REMINDERS)
 
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving alarm", e)
-            }
+    private fun isPersonalScope(groupId: String?): Boolean {
+        return groupId == null || groupId.equals("personal", ignoreCase = true) || groupId.isBlank()
+    }
+
+    private fun resolveAlarmDocRef(groupId: String, alarmId: String): DocumentReference? {
+        return if (isPersonalScope(groupId)) {
+            val uid = auth.currentUser?.uid ?: return null
+            personalCol(uid).document(alarmId)
         } else {
-            Log.e(TAG, "No group selected")
+            groupsCol().document(groupId).collection(FirestoreSchema.ALARMS).document(alarmId)
         }
+    }
+
+    private fun DocumentSnapshot.toCanonicalAlarm(
+        groupIdOverride: String,
+        personalFlag: Boolean
+    ): Alarms? {
+        if (!exists()) return null
+        val alarmId = getString("alarmId")?.takeIf { it.isNotBlank() } ?: id
+        val title = getString("title") ?: ""
+        val description = getString("description") ?: ""
+        val hour = getLong("hour")?.toInt() ?: 0
+        val minute = getLong("minute")?.toInt() ?: 0
+        val endHour = getLong("endHour")?.toInt() ?: 0
+        val endMinute = getLong("endMinute")?.toInt() ?: 0
+        val dateDisplay = getString("dateDisplay") ?: ""
+        val endDateDisplay = getString("endDateDisplay") ?: ""
+        val dInMillis = getLong("dInMillis") ?: 0L
+        val endDInMillis = getLong("endDInMillis") ?: 0L
+        val groupDisp = if (personalFlag) "Personal" else (getString("groupDisp") ?: "")
+        val resolvedGroupId = if (personalFlag) "personal" else (getString("currentGroupId")?.ifBlank { groupIdOverride } ?: groupIdOverride)
+        val intervalDays = (getLong("intervalDays") ?: getLong("intervalDay"))?.toInt() ?: 0
+        val intervalHours = (getLong("intervalHours") ?: getLong("intervalHour"))?.toInt() ?: 0
+        val intervalMinutes = (getLong("intervalMinutes") ?: getLong("intervalMinute"))?.toInt() ?: 0
+        val intervalInMillis = getLong("intervalInMillis") ?: 0L
+        val startTimeInMillis = getLong("startTimeInMillis") ?: 0L
+        val endTimeInMillis = getLong("endTimeInMillis") ?: 0L
+        val status = getString("status") ?: TaskStatus.IN_PROGRESS.name
+        val rawAssignees = get("assignees") as? List<*>
+        val assignees = rawAssignees?.mapNotNull { it as? String } ?: emptyList()
+        val latestRemark = getString("latestRemark") ?: ""
+        val latestRemarkAuthor = getString("latestRemarkAuthor") ?: ""
+        val latestRemarkTimeMillis = getLong("latestRemarkTimeMillis") ?: 0L
+        val createdByEmail = getString("createdByEmail") ?: ""
+        val createdAtMillis = getLong("createdAtMillis") ?: 0L
+        val isPersonal = getBoolean("isPersonal") ?: personalFlag
+
+        return Alarms(
+            alarmId = alarmId,
+            title = title,
+            description = description,
+            hour = hour,
+            minute = minute,
+            endHour = endHour,
+            endMinute = endMinute,
+            dateDisplay = dateDisplay,
+            endDateDisplay = endDateDisplay,
+            dInMillis = dInMillis,
+            endDInMillis = endDInMillis,
+            groupDisp = groupDisp,
+            currentGroupId = resolvedGroupId,
+            intervalDays = intervalDays,
+            intervalHours = intervalHours,
+            intervalMinutes = intervalMinutes,
+            intervalInMillis = intervalInMillis,
+            startTimeInMillis = startTimeInMillis,
+            endTimeInMillis = endTimeInMillis,
+            status = status,
+            assignees = assignees,
+            latestRemark = latestRemark,
+            latestRemarkAuthor = latestRemarkAuthor,
+            latestRemarkTimeMillis = latestRemarkTimeMillis,
+            createdByEmail = createdByEmail,
+            createdAtMillis = createdAtMillis,
+            isPersonal = isPersonal
+        )
+    }
+
+    override suspend fun saveAlarm(alarms: Alarms, selectedGroupId: String?) {
+        val currentUser = auth.currentUser ?: throw GroupOperationException.Unauthenticated()
+        val actorEmail = currentUser.email?.trim().orEmpty()
+        val now = System.currentTimeMillis()
+        val personal = alarms.isPersonal || isPersonalScope(selectedGroupId)
+        val groupKey = if (personal) "personal" else selectedGroupId.orEmpty().trim()
+
+        val validationError = ReminderLifecycleRulesEngine.validateDraft(
+            title = alarms.title,
+            startTimeInMillis = alarms.startTimeInMillis,
+            endTimeInMillis = alarms.endTimeInMillis,
+            intervalInMillis = alarms.intervalInMillis,
+            isPersonal = personal,
+            selectedGroupId = groupKey
+        )
+        if (validationError != null) {
+            throw GroupOperationException.Validation(validationError)
+        }
+
+        val actorRole = if (personal) {
+            GroupMemberRole.CREATOR
+        } else {
+            val role = getUserRoleInGroup(groupKey)
+            if (!role.canManageReminders) {
+                throw GroupOperationException.PermissionDenied("Only a group Creator or Admin can post group reminders.")
+            }
+            role
+        }
+
+        val enriched = alarms.copy(
+            title = alarms.title.trim(),
+            description = alarms.description.trim(),
+            currentGroupId = groupKey,
+            groupDisp = if (personal) "Personal" else alarms.groupDisp,
+            createdByEmail = actorEmail,
+            createdAtMillis = now,
+            isPersonal = personal
+        )
+
+        val docRef = resolveAlarmDocRef(groupKey, enriched.alarmId)
+            ?: throw GroupOperationException.Unauthenticated()
+        docRef.set(enriched).await()
+
+        val historyId = generateUniqueId()
+        val historyEntry = ReminderLifecycleRulesEngine.buildCreationHistoryEntry(
+            entryId = historyId,
+            alarm = enriched,
+            actorEmail = actorEmail,
+            actorRole = actorRole,
+            nowMillis = now
+        )
+        docRef.collection(FirestoreSchema.HISTORY).document(historyId).set(historyEntry).await()
     }
 
     override suspend fun getGroupsForUser(): GroupsResult {
         return try {
-            val currentUser = auth.currentUser
-            val userEmail = currentUser?.email
-            if (userEmail != null) {
-                val querySnapshot = firestore.collection("Groups")
-                    .whereArrayContains("adminEmails", userEmail)
-                    .get().await()
+            val userEmail = auth.currentUser?.email?.trim()
+            if (!userEmail.isNullOrEmpty()) {
+                val querySnapshot = groupsCol()
+                    .whereArrayContains(FirestoreSchema.FIELD_MEMBERS, userEmail)
+                    .get()
+                    .await()
 
-                val groups = mutableListOf<AlarmGroup>()
-                for (document in querySnapshot.documents) {
-                    val groupId = document.id
-                    val groupName = document.getString("groupName") ?: ""
-                    groups.add(AlarmGroup(groupId, groupName))
+                val manageableGroups = querySnapshot.documents.mapNotNull { doc ->
+                    val group = doc.toObject(Groups::class.java) ?: return@mapNotNull null
+                    val resolvedId = group.groupId.ifBlank { doc.id }
+                    if (group.roleFor(userEmail).canManageReminders) {
+                        AlarmGroup(resolvedId, group.groupName)
+                    } else {
+                        null
+                    }
                 }
-                GroupsResult.Success(groups)
+                GroupsResult.Success(manageableGroups)
             } else {
-                GroupsResult.Failure(IllegalStateException("User not authenticated or email is unavailable"))
+                GroupsResult.Failure(IllegalStateException("User not authenticated"))
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error getting groups for user", e)
+            Log.e(TAG, "Error getting manageable groups", e)
             GroupsResult.Failure(e)
         }
     }
 
+    override suspend fun getGroupMembers(groupId: String): List<String> {
+        if (isPersonalScope(groupId)) return emptyList()
+        return runCatching {
+            val snap = groupsCol().document(groupId.trim()).get().await()
+            val group = snap.toObject(Groups::class.java)
+            group?.members ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
     override suspend fun getAlarmsForUser(): List<Alarms> {
-        val currentUserEmail = auth.currentUser?.email
-        if (currentUserEmail == null) {
-            Log.e(TAG, "User not authenticated")
-            return emptyList()
-        }
-
+        val currentUserEmail = auth.currentUser?.email?.trim() ?: return emptyList()
         val alarms = mutableListOf<Alarms>()
-
         try {
-            val querySnapshot = firestore.collection("Groups")
-                .whereArrayContains("members", currentUserEmail)
+            val groupsSnap = groupsCol()
+                .whereArrayContains(FirestoreSchema.FIELD_MEMBERS, currentUserEmail)
                 .get()
                 .await()
 
-            for (document in querySnapshot.documents) {
-                val groupId = document.id
-
-                val alarmsSnapshot = firestore.collection("Groups").document(groupId)
-                    .collection("Alarms")
+            for (groupDoc in groupsSnap.documents) {
+                val groupId = groupDoc.id
+                val alarmsSnap = groupsCol().document(groupId)
+                    .collection(FirestoreSchema.ALARMS)
                     .get()
                     .await()
+                for (alarmDoc in alarmsSnap.documents) {
+                    alarmDoc.toCanonicalAlarm(groupId, personalFlag = false)?.let { alarms.add(it) }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error getting group alarms", e)
+        }
+        return alarms.sortedBy { it.endTimeInMillis }
+    }
 
-                for (alarmDocument in alarmsSnapshot.documents) {
-                    val alarmId = alarmDocument.getString("alarmId") ?: ""
-                    val title = alarmDocument.getString("title") ?: ""
-                    val description = alarmDocument.getString("description") ?: ""
-                    val hour = alarmDocument.getLong("hour")?.toInt() ?: 0
-                    val minute = alarmDocument.getLong("minute")?.toInt() ?: 0
-                    val endHour = alarmDocument.getLong("endHour")?.toInt() ?: 0
-                    val endMinute = alarmDocument.getLong("endMinute")?.toInt() ?: 0
-                    val dateDisplay = alarmDocument.getString("dateDisplay") ?: ""
-                    val endDateDisplay = alarmDocument.getString("endDateDisplay") ?: ""
-                    val dInMillis = alarmDocument.getLong("dInMillis") ?: 0
-                    val endDInMillis = alarmDocument.getLong("endDInMillis") ?: 0
-                    val groupDisp = alarmDocument.getString("groupDisp") ?: ""
-                    val currentGroupId = alarmDocument.getString("currentGroupId") ?: ""
-                    val intervalDay = alarmDocument.getLong("intervalDay")?.toInt() ?: 0
-                    val intervalHour = alarmDocument.getLong("intervalHour")?.toInt() ?: 0
-                    val intervalMinute = alarmDocument.getLong("intervalMinute")?.toInt() ?: 0
-                    val intervalInMillis = alarmDocument.getLong("intervalInMillis") ?: 0
-                    val startTimeInMillis = alarmDocument.getLong("startTimeInMillis") ?: 0
-                    val endTimeInMillis = alarmDocument.getLong("endTimeInMillis") ?: 0
+    override suspend fun getPersonalAlarmsForUser(): List<Alarms> {
+        val uid = auth.currentUser?.uid ?: return emptyList()
+        return runCatching {
+            val snap = personalCol(uid).get().await()
+            snap.documents.mapNotNull { it.toCanonicalAlarm("personal", personalFlag = true) }
+                .sortedBy { it.endTimeInMillis }
+        }.getOrDefault(emptyList())
+    }
 
+    override fun observeAlarmsForUser(): Flow<List<Alarms>> = callbackFlow {
+        val email = auth.currentUser?.email?.trim()
+        if (email.isNullOrEmpty()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
 
+        val perGroupAlarms = linkedMapOf<String, List<Alarms>>()
+        val subListeners = linkedMapOf<String, ListenerRegistration>()
 
-                    val currentTimeInMillis = System.currentTimeMillis()
+        fun emitMerged() {
+            val merged = perGroupAlarms.values.flatten().sortedBy { it.endTimeInMillis }
+            trySend(merged)
+        }
 
+        val groupRegistration = groupsCol()
+            .whereArrayContains(FirestoreSchema.FIELD_MEMBERS, email)
+            .addSnapshotListener { groupSnapshot, error ->
+                if (error != null || groupSnapshot == null) return@addSnapshotListener
 
-                    if (currentTimeInMillis > endTimeInMillis) {
-                        val alarmDocRef = firestore.collection("Groups").document(groupId)
-                            .collection("Alarms").document(alarmId)
-                        alarmDocRef.delete().await()
-                    } else {
-                        val alarm = Alarms(alarmId, title, description, hour, minute, endHour, endMinute,
-                            dateDisplay, endDateDisplay, dInMillis, endDInMillis, groupDisp, currentGroupId,
-                            intervalDay, intervalHour, intervalMinute, intervalInMillis, startTimeInMillis, endTimeInMillis )
-                        alarms.add(alarm)
+                val activeGroupIds = groupSnapshot.documents.mapTo(linkedSetOf()) { it.id }
+                val removedIds = subListeners.keys - activeGroupIds
+                removedIds.forEach { removedId ->
+                    subListeners.remove(removedId)?.remove()
+                    perGroupAlarms.remove(removedId)
+                }
+                if (activeGroupIds.isEmpty()) {
+                    emitMerged()
+                }
+                activeGroupIds.forEach { gid ->
+                    if (!subListeners.containsKey(gid)) {
+                        val reg = groupsCol().document(gid)
+                            .collection(FirestoreSchema.ALARMS)
+                            .addSnapshotListener { alarmsSnap, alarmErr ->
+                                if (alarmErr != null || alarmsSnap == null) return@addSnapshotListener
+                                perGroupAlarms[gid] = alarmsSnap.documents.mapNotNull {
+                                    it.toCanonicalAlarm(gid, personalFlag = false)
+                                }
+                                emitMerged()
+                            }
+                        subListeners[gid] = reg
                     }
                 }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error getting alarms for user", e)
-        }
 
-        return alarms
+        awaitClose {
+            groupRegistration.remove()
+            subListeners.values.forEach { it.remove() }
+            subListeners.clear()
+        }
+    }
+
+    override fun observePersonalAlarmsForUser(): Flow<List<Alarms>> = callbackFlow {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrEmpty()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val reg = personalCol(uid).addSnapshotListener { snapshot, error ->
+            if (error != null || snapshot == null) return@addSnapshotListener
+            val items = snapshot.documents
+                .mapNotNull { it.toCanonicalAlarm("personal", personalFlag = true) }
+                .sortedBy { it.endTimeInMillis }
+            trySend(items)
+        }
+        awaitClose { reg.remove() }
     }
 
     override suspend fun getAlarmById(currentGroupId: String, alarmId: String): Alarms? {
-        try {
-            val alarmDocRef = firestore.collection("Groups").document(currentGroupId)
-                .collection("Alarms").document(alarmId)
-
-            val alarmSnapshot = alarmDocRef.get().await()
-
-            if (alarmSnapshot.exists()) {
-                val title = alarmSnapshot.getString("title") ?: ""
-                val description = alarmSnapshot.getString("description") ?: ""
-                val hour = alarmSnapshot.getLong("hour")?.toInt() ?: 0
-                val minute = alarmSnapshot.getLong("minute")?.toInt() ?: 0
-                val endHour = alarmSnapshot.getLong("endHour")?.toInt() ?: 0
-                val endMinute = alarmSnapshot.getLong("endMinute")?.toInt() ?: 0
-                val dateDisplay = alarmSnapshot.getString("dateDisplay") ?: ""
-                val endDateDisplay = alarmSnapshot.getString("endDateDisplay") ?: ""
-                val dInMillis = alarmSnapshot.getLong("dInMillis") ?: 0
-                val endDInMillis = alarmSnapshot.getLong("endDInMillis") ?: 0
-                val groupDisp = alarmSnapshot.getString("groupDisp") ?: ""
-                val currentGroupId = alarmSnapshot.getString("currentGroupId") ?: ""
-                val intervalDay = alarmSnapshot.getLong("intervalDay")?.toInt() ?: 0
-                val intervalHour = alarmSnapshot.getLong("intervalHour")?.toInt() ?: 0
-                val intervalMinute = alarmSnapshot.getLong("intervalMinute")?.toInt() ?: 0
-                val intervalInMillis = alarmSnapshot.getLong("intervalInMillis") ?: 0
-                val startTimeInMillis = alarmSnapshot.getLong("startTimeInMillis") ?: 0
-                val endTimeInMillis = alarmSnapshot.getLong("endTimeInMillis") ?: 0
-
-                val currentTimeInMillis = System.currentTimeMillis()
-
-                if (currentTimeInMillis > endTimeInMillis) {
-                    alarmDocRef.delete().await()
-                    return null
-                }
-
-                return Alarms(
-                    alarmId, title, description, hour, minute, endHour, endMinute,
-                    dateDisplay, endDateDisplay, dInMillis, endDInMillis, groupDisp, currentGroupId,
-                    intervalDay, intervalHour, intervalMinute, intervalInMillis, startTimeInMillis, endTimeInMillis
-                )
-            } else {
-                Log.e(TAG, "Alarm document does not exist")
-                return null
-            }
+        return try {
+            val personal = isPersonalScope(currentGroupId)
+            val docRef = resolveAlarmDocRef(currentGroupId, alarmId) ?: return null
+            val snap = docRef.get().await()
+            snap.toCanonicalAlarm(currentGroupId, personalFlag = personal)
         } catch (e: Exception) {
             Log.e(TAG, "Error getting alarm by ID", e)
-            return null
+            null
         }
     }
 
+    override fun observeAlarmById(currentGroupId: String, alarmId: String): Flow<Alarms?> = callbackFlow {
+        val personal = isPersonalScope(currentGroupId)
+        val docRef = resolveAlarmDocRef(currentGroupId, alarmId)
+        if (docRef == null) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val reg = docRef.addSnapshotListener { snapshot, error ->
+            if (error != null) return@addSnapshotListener
+            if (snapshot == null || !snapshot.exists()) {
+                trySend(null)
+            } else {
+                trySend(snapshot.toCanonicalAlarm(currentGroupId, personalFlag = personal))
+            }
+        }
+        awaitClose { reg.remove() }
+    }
+
+    override fun observeAlarmHistory(
+        currentGroupId: String,
+        alarmId: String
+    ): Flow<List<TaskHistoryEntry>> = callbackFlow {
+        val docRef = resolveAlarmDocRef(currentGroupId, alarmId)
+        if (docRef == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val reg = docRef.collection(FirestoreSchema.HISTORY)
+            .orderBy("timestampMillis", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+                val entries = snapshot.documents.mapNotNull { doc ->
+                    doc.toObject(TaskHistoryEntry::class.java)?.copy(
+                        entryId = doc.id
+                    )
+                }
+                trySend(entries)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    override suspend fun updateStatusAndRemark(
+        currentGroupId: String,
+        alarmId: String,
+        newStatus: TaskStatus,
+        remark: String
+    ) {
+        val actorEmail = auth.currentUser?.email?.trim().orEmpty()
+        if (actorEmail.isEmpty()) throw GroupOperationException.Unauthenticated()
+
+        val existing = getAlarmById(currentGroupId, alarmId)
+            ?: throw GroupOperationException.Validation("Reminder no longer exists.")
+        val role = if (existing.isPersonal) {
+            GroupMemberRole.CREATOR
+        } else {
+            getUserRoleInGroup(currentGroupId)
+        }
+        val now = System.currentTimeMillis()
+        val entryId = generateUniqueId()
+        val plan = ReminderLifecycleRulesEngine.planStatusAndRemarkUpdate(
+            existing = existing,
+            actorEmail = actorEmail,
+            actorRole = role,
+            targetStatus = newStatus,
+            rawRemark = remark,
+            entryId = entryId,
+            nowMillis = now
+        )
+
+        val docRef = resolveAlarmDocRef(currentGroupId, alarmId)
+            ?: throw GroupOperationException.Unauthenticated()
+
+        if (existing.isPersonal || role.canManageReminders) {
+            docRef.update(
+                mapOf(
+                    "status" to plan.updatedAlarm.status,
+                    "latestRemark" to plan.updatedAlarm.latestRemark,
+                    "latestRemarkAuthor" to plan.updatedAlarm.latestRemarkAuthor,
+                    "latestRemarkTimeMillis" to plan.updatedAlarm.latestRemarkTimeMillis
+                )
+            ).await()
+        } else {
+            docRef.update(mapOf("status" to plan.updatedAlarm.status)).await()
+        }
+
+        docRef.collection(FirestoreSchema.HISTORY)
+            .document(entryId)
+            .set(plan.historyEntry)
+            .await()
+    }
+
+    override suspend fun updateAlarmInterval(
+        currentGroupId: String,
+        alarmId: String,
+        days: Int,
+        hours: Int,
+        minutes: Int
+    ) {
+        val actorEmail = auth.currentUser?.email?.trim().orEmpty()
+        if (actorEmail.isEmpty()) throw GroupOperationException.Unauthenticated()
+        val personal = isPersonalScope(currentGroupId)
+        val role = if (personal) GroupMemberRole.CREATOR else getUserRoleInGroup(currentGroupId)
+        if (!personal && !role.canManageReminders) {
+            throw GroupOperationException.PermissionDenied("Only a Creator or Admin can edit alert intervals.")
+        }
+
+        val intervalMillis = (days * 24L * 3600_000L) + (hours * 3600_000L) + (minutes * 60_000L)
+        val docRef = resolveAlarmDocRef(currentGroupId, alarmId)
+            ?: throw GroupOperationException.Unauthenticated()
+
+        docRef.update(
+            mapOf(
+                "intervalDays" to days,
+                "intervalHours" to hours,
+                "intervalMinutes" to minutes,
+                "intervalInMillis" to intervalMillis
+            )
+        ).await()
+
+        val entryId = generateUniqueId()
+        val summary = if (intervalMillis <= 0L) {
+            "Disabled repeat interval (single deadline Alert)"
+        } else {
+            "Set repeat interval to ${days}d ${hours}h ${minutes}m"
+        }
+        val historyEntry = TaskHistoryEntry(
+            entryId = entryId,
+            alarmId = alarmId,
+            action = HistoryAction.EDITED.name,
+            actorEmail = actorEmail,
+            actorRole = if (personal) "Personal" else role.label,
+            remark = summary,
+            timestampMillis = System.currentTimeMillis()
+        )
+        docRef.collection(FirestoreSchema.HISTORY).document(entryId).set(historyEntry).await()
+    }
+
     override suspend fun deleteAlarm(alarmId: String, groupId: String) {
-        try {
-            val alarmDocRef = firestore.collection("Groups").document(groupId)
-                .collection("Alarms").document(alarmId)
-            alarmDocRef.delete().await()
+        val personal = isPersonalScope(groupId)
+        if (!personal && !getUserRoleInGroup(groupId).canManageReminders) {
+            throw GroupOperationException.PermissionDenied("Only a Creator or Admin can delete group reminders.")
+        }
+        val docRef = resolveAlarmDocRef(groupId, alarmId) ?: return
+        val historySnap = runCatching { docRef.collection(FirestoreSchema.HISTORY).get().await() }.getOrNull()
+        historySnap?.documents?.forEach { it.reference.delete().await() }
+        docRef.delete().await()
+    }
+
+    override suspend fun getUserRoleInGroup(currentGroupId: String): GroupMemberRole {
+        if (isPersonalScope(currentGroupId)) return GroupMemberRole.CREATOR
+        val email = auth.currentUser?.email?.trim() ?: return GroupMemberRole.MEMBER
+        return try {
+            val snap = groupsCol().document(currentGroupId.trim()).get().await()
+            val group = snap.toObject(Groups::class.java)
+            group?.roleFor(email) ?: GroupMemberRole.MEMBER
         } catch (e: Exception) {
-            Log.e(TAG, "Error deleting alarm", e)
+            Log.e(TAG, "Error resolving user role in group", e)
+            GroupMemberRole.MEMBER
         }
     }
 
     override suspend fun isUserAdmin(currentGroupId: String): Boolean {
-        val currentUserEmail = auth.currentUser?.email
-        if (currentUserEmail == null) {
-            Log.e(TAG, "User not authenticated")
-            return false
-        }
-
-        try {
-            val groupDocRef = firestore.collection("Groups").document(currentGroupId)
-            val groupSnapshot = groupDocRef.get().await()
-
-            if (groupSnapshot.exists()) {
-                val adminEmails = groupSnapshot.get("adminEmails") as? List<String>
-                return adminEmails?.contains(currentUserEmail) ?: false
-            } else {
-                Log.e(TAG, "Group document does not exist")
-                return false
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error checking if user is admin", e)
-            return false
-        }
+        return getUserRoleInGroup(currentGroupId).canManageReminders
     }
-            companion object {
+
+    companion object {
         const val TAG = "AlarmRepositoryImpl"
     }
 }

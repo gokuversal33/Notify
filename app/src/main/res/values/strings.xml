@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Notify</string>
+    <string name="app_name">GroupSync</string>
     <string name="SignupHead">Sign Up</string>
     <string name="UnInput">Username</string>
     <string name="LoginHead">Log In</string>
