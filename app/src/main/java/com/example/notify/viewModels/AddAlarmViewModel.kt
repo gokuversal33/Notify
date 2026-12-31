@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.notify.alarmManager.AlarmScheduler
 import com.example.notify.data.AlarmGroup
 import com.example.notify.data.Alarms
+import com.example.notify.domain.ReminderLifecycleRulesEngine
 import com.example.notify.repositories.AlarmRepository
 import com.example.notify.uiState.GroupsResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -53,6 +54,14 @@ class AddAlarmViewModel @Inject constructor(
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
+        val deadlineError = ReminderLifecycleRulesEngine.validateNewDeadline(
+            endTimeInMillis = alarms.endTimeInMillis,
+            nowMillis = System.currentTimeMillis()
+        )
+        if (deadlineError != null) {
+            onError(deadlineError)
+            return
+        }
         viewModelScope.launch {
             try {
                 val targetGroupId = if (alarms.isPersonal) "personal" else selectedGroup?.id
