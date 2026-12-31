@@ -5,7 +5,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import com.example.notify.data.Alarms
+import com.example.notify.domain.TaskStatus
 
 class AndroidAlarmTriggerGateway(private val context: Context) : AlarmTriggerGateway {
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -61,26 +63,19 @@ class AndroidAlarmTriggerGateway(private val context: Context) : AlarmTriggerGat
 class DefaultAlarmScheduler(
     private val gateway: AlarmTriggerGateway,
     private val registryStore: AlertRegistryStore,
+    private val onRegisterError: (Exception) -> Unit = {},
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) : AlarmScheduler {
 
     constructor(context: Context) : this(
         gateway = AndroidAlarmTriggerGateway(context),
-        registryStore = SharedPrefsAlertRegistryStore(context)
+        registryStore = SharedPrefsAlertRegistryStore(context),
+        onRegisterError = { Log.e("DefaultAlarmScheduler", "Could not set an alert", it) }
     )
 
     override fun schedule(alarm: Alarms) {
-        val now = clock()
-        val existingOthers = registryStore.readSlots().filterNot { it.alarmId == alarm.alarmId }
-        val staleForThisAlarm = registryStore.readSlots().filter { it.alarmId == alarm.alarmId }
-        staleForThisAlarm.forEach { gateway.cancelTrigger(it.requestCode) }
-
-        val freshSlots = AlertSchedulePlanner.computeSlots(alarm, now)
-        freshSlots.forEach { gateway.registerTrigger(it) }
-
-        registryStore.writeSlots(existingOthers + freshSlots)
         val cachedOthers = registryStore.readCachedAlarms().filterNot { it.alarmId == alarm.alarmId }
-        registryStore.writeCachedAlarms(cachedOthers + alarm)
+        syncAlarms(cachedOthers + alarm, clock())
     }
 
     override fun scheduleAlarms(alarms: List<Alarms>) {
@@ -90,18 +85,20 @@ class DefaultAlarmScheduler(
     override fun syncAlarms(alarms: List<Alarms>, nowMillis: Long) {
         val previousSlots = registryStore.readSlots()
         val nextSlots = alarms.flatMap { AlertSchedulePlanner.computeSlots(it, nowMillis) }
+            .sortedBy { it.triggerAtMillis }
+            .take(AlertSchedulePlanner.MAX_TOTAL_SLOTS)
         val nextRequestCodes = nextSlots.mapTo(mutableSetOf()) { it.requestCode }
+        val activeIds = alarms.filter { it.taskStatus != TaskStatus.COMPLETED }.mapTo(mutableSetOf()) { it.alarmId }
 
         previousSlots.forEach { oldSlot ->
-            if (oldSlot.requestCode !in nextRequestCodes) {
+            // Battery saving can hold back an alert that is already due, so let it still arrive.
+            val dueButDelayed = oldSlot.triggerAtMillis <= nowMillis && oldSlot.alarmId in activeIds
+            if (oldSlot.requestCode !in nextRequestCodes && !dueButDelayed) {
                 gateway.cancelTrigger(oldSlot.requestCode)
             }
         }
-        nextSlots.forEach { slot ->
-            gateway.registerTrigger(slot)
-        }
 
-        registryStore.writeSlots(nextSlots)
+        registryStore.writeSlots(nextSlots.filter(::tryRegister))
         registryStore.writeCachedAlarms(alarms)
     }
 
@@ -111,9 +108,26 @@ class DefaultAlarmScheduler(
             syncAlarms(cachedAlarms, nowMillis)
         } else {
             val remainingSlots = registryStore.readSlots().filter { it.triggerAtMillis > nowMillis }
-            remainingSlots.forEach { gateway.registerTrigger(it) }
-            registryStore.writeSlots(remainingSlots)
+            registryStore.writeSlots(remainingSlots.filter(::tryRegister))
         }
+    }
+
+    // One alarm that cannot be set must not crash the app or stop the other alerts.
+    private fun tryRegister(slot: AlertTriggerSlot): Boolean {
+        return try {
+            gateway.registerTrigger(slot)
+            true
+        } catch (e: Exception) {
+            onRegisterError(e)
+            false
+        }
+    }
+
+    /** Shows the alert if the task is still active, then sets the next alerts from the copy saved on the phone. */
+    fun onAlertFired(alarmId: String, show: () -> Unit) {
+        val task = registryStore.readCachedAlarms().find { it.alarmId == alarmId }
+        if (task != null && task.taskStatus != TaskStatus.COMPLETED) show()
+        restorePersistedAlarms(clock())
     }
 
     override fun cancel(alarm: Alarms) {
