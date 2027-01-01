@@ -1,6 +1,5 @@
 package com.example.notify.viewModels
 
-
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
@@ -8,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.notify.data.Groups
 import com.example.notify.repositories.GroupRepository
 import com.example.notify.uiState.GroupCreateState
-import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,28 +21,14 @@ class CreateGroupViewModel @Inject constructor(
     private val _createGroupState = MutableStateFlow<GroupCreateState?>(null)
     val createGroupState: StateFlow<GroupCreateState?> = _createGroupState
 
-    fun createGroup(groupName: String) {
+    fun createGroup(groupName: String, description: String = "") {
         viewModelScope.launch {
+            _createGroupState.value = GroupCreateState.Loading
             try {
-                val currentUser = FirebaseAuth.getInstance().currentUser
-                val currentUserEmail = currentUser?.email
-                if (currentUserEmail != null) {
-                    val newGroup = Groups(
-                        creatorEmail = currentUserEmail,
-                        members = listOf(currentUserEmail),
-                        groupName = groupName,
-                        memberCount = 1,
-                        creatorUsername = currentUser.displayName ?: "",
-                        adminEmails = listOf(currentUserEmail),
-                        alarms = listOf<String>()
-                    )
-                    val groupId = groupRepository.createGroup(newGroup)
-                    _createGroupState.value = GroupCreateState.Success(groupId ?: "")
-                } else {
-                    _createGroupState.value = GroupCreateState.Error("User email not available")
-                }
+                val groupId = groupRepository.createGroup(groupName, description)
+                _createGroupState.value = GroupCreateState.Success(groupId)
             } catch (e: Exception) {
-                _createGroupState.value = GroupCreateState.Error(e.message ?: "Unknown error")
+                _createGroupState.value = GroupCreateState.Error(e.message ?: "Failed to create group.")
             }
         }
     }
@@ -54,12 +38,8 @@ class CreateGroupViewModel @Inject constructor(
 
     fun getGroupsForCurrentUser() {
         viewModelScope.launch {
-            try {
-                val groups = groupRepository.getGroupsForCurrentUser()
-                _groupsLiveData.value = groups
-            } catch (e: Exception) {
-                // Handle error
-            }
+            runCatching { groupRepository.getGroupsForCurrentUser() }
+                .onSuccess { _groupsLiveData.value = it }
         }
     }
 }

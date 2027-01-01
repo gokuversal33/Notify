@@ -12,7 +12,7 @@ import com.example.notify.screens.group.JoinGroupScreen
 
 fun NavGraphBuilder.groupGraph(navController: NavController) {
     navigation(
-        startDestination = Screens.ScreenGroupRoute.route,
+        startDestination = Screens.ScreenCreateGroupRoute.route,
         route = Screens.GroupRoute.route
     ) {
         composable(route = Screens.ScreenCreateGroupRoute.route) {
@@ -22,7 +22,7 @@ fun NavGraphBuilder.groupGraph(navController: NavController) {
             JoinGroupScreen(navController = navController)
         }
         composable(
-            route = "${Screens.ScreenGroupInfoRoute.route}/{groupId}",
+            route = Screens.GROUP_INFO_PATTERN,
             arguments = listOf(navArgument("groupId") { type = NavType.StringType })
         ) { navBackStackEntry ->
             val groupId = navBackStackEntry.arguments?.getString("groupId") ?: ""

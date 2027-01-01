@@ -22,9 +22,6 @@ fun NavGraphBuilder.authGraph(navController: NavController) {
         composable(route = Screens.ScreenSignupRoute.route) {
             SignupScreen(navController = navController)
         }
-        composable(route = Screens.ScreenDashRoute.route) {
-            Dashboard(navController = navController)
-        }
     }
 }
 

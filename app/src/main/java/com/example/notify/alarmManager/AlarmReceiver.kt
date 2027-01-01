@@ -11,7 +11,10 @@ import com.example.notify.R
 class AlarmReceiver : BroadcastReceiver(
 ) {
     override fun onReceive(context: Context, intent: Intent) {
-        notificationBuilder(context, intent)
+        val alarmId = intent.getStringExtra("EXTRA_MESSAGE").orEmpty()
+        DefaultAlarmScheduler(context.applicationContext).onAlertFired(alarmId) {
+            notificationBuilder(context, intent)
+        }
     }
 
     private fun notificationBuilder(context: Context, intent: Intent){
