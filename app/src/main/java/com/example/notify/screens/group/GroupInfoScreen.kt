@@ -54,6 +54,7 @@ import com.example.notify.composables.SectionLabel
 import com.example.notify.data.Groups
 import com.example.notify.domain.GroupMemberRole
 import com.example.notify.domain.QrInviteCodec
+import com.example.notify.navigation.Screens
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.uiState.LeaveGroupState
 import com.example.notify.viewModels.GroupInfoViewModel
@@ -67,6 +68,7 @@ fun GroupInfoScreen(
     val groupDetails by viewModel.groupDetails.observeAsState()
     val leaveGroupState by viewModel.leaveGroupState.observeAsState(LeaveGroupState.Idle)
     val feedback by viewModel.feedbackMessage.observeAsState()
+    val lostAccess by viewModel.lostAccess.observeAsState(false)
     val context = LocalContext.current
 
     var showLeaveDialog by remember { mutableStateOf(false) }
@@ -83,6 +85,15 @@ fun GroupInfoScreen(
         if (!msg.isNullOrBlank()) {
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             viewModel.clearFeedback()
+        }
+    }
+
+    LaunchedEffect(lostAccess) {
+        if (lostAccess) {
+            Toast.makeText(context, "You are no longer in this group.", Toast.LENGTH_SHORT).show()
+            navController.navigate(Screens.ScreenGroupRoute.route) {
+                popUpTo(Screens.ScreenGroupRoute.route) { inclusive = true }
+            }
         }
     }
 
