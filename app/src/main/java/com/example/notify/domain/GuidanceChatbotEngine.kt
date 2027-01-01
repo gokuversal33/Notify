@@ -57,7 +57,7 @@ object GuidanceChatbotEngine {
             id = "calendar",
             category = "Calendar & Phone Sync",
             question = "Does GroupSync sync with Google Calendar or my phone's calendar?",
-            answer = "Per project scope, GroupSync does NOT synchronize with Google Calendar cloud APIs. Instead, open '+' → 'Sync Calendar' to browse the built-in Monthly Calendar View and export deadlines directly to your phone's local Android Calendar Provider.",
+            answer = "Per project scope, GroupSync does NOT synchronize with Google Calendar cloud APIs. Instead, open '+' → 'Calendar & Sync' to browse the built-in Monthly Calendar View and export deadlines directly to your phone's local Android Calendar Provider.",
             keywords = listOf("calendar", "sync", "google", "export", "schedule", "month")
         ),
         FaqEntry(
