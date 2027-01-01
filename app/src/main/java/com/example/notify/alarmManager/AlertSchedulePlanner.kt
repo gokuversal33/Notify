@@ -18,7 +18,11 @@ data class AlertTriggerSlot(
 )
 
 object AlertSchedulePlanner {
-    const val DEFAULT_MAX_SLOTS_PER_ALARM = 48
+    // Only the next 3 repeats plus the deadline. AlarmReceiver sets the next ones when an alert fires.
+    const val DEFAULT_MAX_SLOTS_PER_ALARM = 4
+
+    // Android allows about 500 alarms per app, so stay below that.
+    const val MAX_TOTAL_SLOTS = 400
 
     fun generateRequestCode(alarmId: String, triggerAtMillis: Long): Int {
         return "${alarmId}_$triggerAtMillis".hashCode()

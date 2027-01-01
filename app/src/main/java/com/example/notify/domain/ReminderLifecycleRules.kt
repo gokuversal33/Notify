@@ -56,6 +56,13 @@ object ReminderLifecycleRulesEngine {
         return null
     }
 
+    fun validateNewDeadline(endTimeInMillis: Long, nowMillis: Long): String? {
+        if (endTimeInMillis <= nowMillis) {
+            return "This deadline has already passed. Please choose a later date or time."
+        }
+        return null
+    }
+
     fun buildCreationHistoryEntry(
         entryId: String,
         alarm: Alarms,

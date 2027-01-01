@@ -164,4 +164,133 @@ class AlertSchedulerModuleTest {
         assertEquals(20, slots.size)
         assertEquals(tinyInterval.endTimeInMillis, slots.last().triggerAtMillis)
     }
+
+    @Test
+    fun longRepeatingTask_keepsAlertingUntilDeadline_withAppClosed() {
+        val phone = FakePhone()
+        val task = repeatingTask("long-1", firstAlertAt = 10_000L, repeats = 200)
+        phone.scheduler().syncAlarms(listOf(task), nowMillis = phone.now)
+
+        val shown = phone.runUntilNoAlarmsLeft()
+
+        val everyRepeatThenDeadline = (1..201).map { it * 10_000L }
+        assertEquals(everyRepeatThenDeadline, shown.map { it.second })
+    }
+
+    @Test
+    fun manyTasks_stayUnderAndroidAlarmLimit_andNoTaskLosesAnAlert() {
+        val phone = FakePhone(alarmLimit = 500)
+        val tasks = (1..150).map { i -> repeatingTask("task-$i", firstAlertAt = 10_000L + i, repeats = 60) }
+
+        phone.scheduler().syncAlarms(tasks, nowMillis = phone.now)
+        assertTrue(phone.activeTriggers.size <= 400)
+
+        val shown = phone.runUntilNoAlarmsLeft()
+        assertTrue(phone.mostAlarmsAtOnce <= 400)
+        tasks.forEach { task ->
+            assertEquals(61, shown.count { it.first == task.alarmId })
+        }
+    }
+
+    @Test
+    fun schedulingError_doesNotCrash_andOtherTasksStillGetAlerts() {
+        val phone = FakePhone(failFor = "bad-1")
+        val bad = repeatingTask("bad-1", firstAlertAt = 10_000L, repeats = 2)
+        val good = repeatingTask("good-1", firstAlertAt = 20_000L, repeats = 2)
+
+        phone.scheduler().syncAlarms(listOf(bad, good), nowMillis = phone.now)
+        phone.scheduler().schedule(bad)
+
+        assertEquals(setOf("good-1"), phone.activeTriggers.values.map { it.alarmId }.toSet())
+        assertEquals(phone.activeTriggers.keys, phone.store.readSlots().map { it.requestCode }.toSet())
+    }
+
+    @Test
+    fun refill_keepsAnotherTasksAlertThatIsDueButDelayed() {
+        val phone = FakePhone()
+        val first = repeatingTask("first", firstAlertAt = 10_000L, repeats = 5)
+        val delayed = repeatingTask("delayed", firstAlertAt = 10_000L, repeats = 5)
+        phone.scheduler().syncAlarms(listOf(first, delayed), nowMillis = phone.now)
+
+        // Battery saving holds both alerts, then Android delivers "first" a little late.
+        phone.now = 10_500L
+        phone.deliver(phone.activeTriggers.values.first { it.alarmId == "first" })
+
+        assertTrue(phone.activeTriggers.values.any { it.alarmId == "delayed" && it.triggerAtMillis == 10_000L })
+        assertTrue(phone.activeTriggers.values.any { it.alarmId == "first" && it.triggerAtMillis == 20_000L })
+    }
+
+    @Test
+    fun completedAndDeletedTasks_staySilent_evenAfterARefill() {
+        val phone = FakePhone()
+        val active = repeatingTask("active", firstAlertAt = 10_000L, repeats = 20)
+        val completed = repeatingTask("completed", firstAlertAt = 10_001L, repeats = 20)
+        val deleted = repeatingTask("deleted", firstAlertAt = 10_002L, repeats = 20)
+        phone.scheduler().syncAlarms(listOf(active, completed, deleted), nowMillis = phone.now)
+        val alreadyOnTheWay = phone.activeTriggers.values.filter { it.alarmId != "active" }
+
+        val completedCopy = completed.copy(status = TaskStatus.COMPLETED.name)
+        phone.scheduler().syncAlarms(listOf(active, completedCopy, deleted), nowMillis = phone.now)
+        phone.scheduler().cancelByAlarmId("deleted")
+
+        // Android may already have sent an alert when the user completes or deletes the task.
+        phone.now = 10_500L
+        alreadyOnTheWay.forEach { phone.deliver(it) }
+        val shown = phone.shown + phone.runUntilNoAlarmsLeft()
+
+        assertEquals(setOf("active"), shown.map { it.first }.toSet())
+    }
+
+    private fun repeatingTask(id: String, firstAlertAt: Long, repeats: Int) = Alarms(
+        alarmId = id,
+        title = id,
+        currentGroupId = "grp-1",
+        intervalInMillis = 10_000L,
+        startTimeInMillis = firstAlertAt,
+        endTimeInMillis = firstAlertAt + (repeats * 10_000L)
+    )
+}
+
+/**
+ * Stands in for Android's alarm list. Every call to [scheduler] builds a new one from the saved copy,
+ * the same as when Android wakes the closed app for an alert.
+ */
+private class FakePhone(
+    private val alarmLimit: Int = Int.MAX_VALUE,
+    private val failFor: String? = null
+) : AlarmTriggerGateway {
+    val store = InMemoryAlertRegistryStore()
+    val activeTriggers = linkedMapOf<Int, AlertTriggerSlot>()
+    val shown = mutableListOf<Pair<String, Long>>()
+    var mostAlarmsAtOnce = 0
+    var now = 1_000L
+
+    fun scheduler() = DefaultAlarmScheduler(this, store) { now }
+
+    override fun registerTrigger(slot: AlertTriggerSlot) {
+        if (slot.alarmId == failFor) throw SecurityException("Not allowed to set this alarm")
+        if (activeTriggers.size >= alarmLimit) {
+            throw IllegalStateException("Maximum limit of concurrent alarms $alarmLimit reached")
+        }
+        activeTriggers[slot.requestCode] = slot
+        mostAlarmsAtOnce = maxOf(mostAlarmsAtOnce, activeTriggers.size)
+    }
+
+    override fun cancelTrigger(requestCode: Int) {
+        activeTriggers.remove(requestCode)
+    }
+
+    fun deliver(slot: AlertTriggerSlot) {
+        activeTriggers.remove(slot.requestCode)
+        scheduler().onAlertFired(slot.alarmId) { shown += slot.alarmId to slot.triggerAtMillis }
+    }
+
+    fun runUntilNoAlarmsLeft(): List<Pair<String, Long>> {
+        while (activeTriggers.isNotEmpty()) {
+            val next = activeTriggers.values.minByOrNull { it.triggerAtMillis } ?: break
+            now = maxOf(now, next.triggerAtMillis)
+            deliver(next)
+        }
+        return shown
+    }
 }

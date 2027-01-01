@@ -67,6 +67,7 @@ import com.example.notify.composables.SectionLabel
 import com.example.notify.data.AlarmGroup
 import com.example.notify.data.Alarms
 import com.example.notify.data.generateUniqueId
+import com.example.notify.domain.PickerDates
 import com.example.notify.domain.TaskStatus
 import com.example.notify.ui.theme.fontFamily
 import com.example.notify.uiState.GroupsResult
@@ -135,13 +136,13 @@ fun AddAlarmScreen(
     val showEndDate = formatDate(selectedEndDate)
 
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = baseMidnight.timeInMillis,
+        initialSelectedDateMillis = PickerDates.toPickerMillis(baseMidnight),
         yearRange = year..year + 10
     )
     var showDatePicker by remember { mutableStateOf(false) }
 
     val endDatePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = baseMidnight.timeInMillis,
+        initialSelectedDateMillis = PickerDates.toPickerMillis(baseMidnight),
         yearRange = year..year + 10
     )
     var showEndDatePicker by remember { mutableStateOf(false) }
@@ -173,13 +174,7 @@ fun AddAlarmScreen(
                     onClick = {
                         val selectedMillis = datePickerState.selectedDateMillis
                         if (selectedMillis != null) {
-                            val cal = Calendar.getInstance().apply {
-                                timeInMillis = selectedMillis
-                                set(Calendar.HOUR_OF_DAY, 0)
-                                set(Calendar.MINUTE, 0)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
-                            }
+                            val cal = PickerDates.fromPickerMillis(selectedMillis)
                             selectedDate = cal
                             if (selectedEndDate.before(cal)) {
                                 selectedEndDate = cal.clone() as Calendar
@@ -205,13 +200,7 @@ fun AddAlarmScreen(
                     onClick = {
                         val selectedEndMillis = endDatePickerState.selectedDateMillis
                         if (selectedEndMillis != null) {
-                            val cal = Calendar.getInstance().apply {
-                                timeInMillis = selectedEndMillis
-                                set(Calendar.HOUR_OF_DAY, 0)
-                                set(Calendar.MINUTE, 0)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
-                            }
+                            val cal = PickerDates.fromPickerMillis(selectedEndMillis)
                             if (!cal.before(selectedDate)) {
                                 selectedEndDate = cal
                                 showEndDatePicker = false

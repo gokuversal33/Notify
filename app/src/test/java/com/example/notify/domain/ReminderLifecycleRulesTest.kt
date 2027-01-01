@@ -148,4 +148,12 @@ class ReminderLifecycleRulesTest {
         assertEquals(33, summary.completionRatePercent)
         assertTrue(summary.weeklyLoadBuckets.isNotEmpty())
     }
+
+    @Test
+    fun validateNewDeadline_rejectsPastAndCurrentTime_andAllowsFuture() {
+        val now = 1_000_000L
+        assertNotNull(ReminderLifecycleRulesEngine.validateNewDeadline(endTimeInMillis = now - 1L, nowMillis = now))
+        assertNotNull(ReminderLifecycleRulesEngine.validateNewDeadline(endTimeInMillis = now, nowMillis = now))
+        assertNull(ReminderLifecycleRulesEngine.validateNewDeadline(endTimeInMillis = now + 1L, nowMillis = now))
+    }
 }
