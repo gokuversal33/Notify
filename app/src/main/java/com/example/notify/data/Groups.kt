@@ -22,6 +22,11 @@ data class Groups(
         return GroupMemberRole.MEMBER
     }
 
+    fun hasMember(userEmail: String?): Boolean {
+        val normalized = userEmail?.trim().orEmpty()
+        return normalized.isNotEmpty() && members.any { it.equals(normalized, ignoreCase = true) }
+    }
+
     fun summaryDescription(): String {
         return description.ifBlank {
             "Academic group project tasks, shared deadlines, and completion tracking for $groupName."

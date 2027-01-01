@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,13 @@ fun GuideScreen(navController: NavController) {
                 body = welcome.answer
             )
         )
+    }
+
+    val listState = rememberLazyListState()
+
+    // Each question adds two messages. Scroll to the question so its answer starts in view.
+    LaunchedEffect(messages.size) {
+        if (messages.size > 1) listState.animateScrollToItem(messages.lastIndex - 1)
     }
 
     fun sendQuery(query: String) {
@@ -127,6 +136,7 @@ fun GuideScreen(navController: NavController) {
                 }
 
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
